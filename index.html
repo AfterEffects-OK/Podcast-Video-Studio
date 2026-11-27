@@ -924,7 +924,7 @@
         </div>
         <div id="audioDropZone" class="drop-zone" role="button" tabindex="0" aria-label="音声ファイルをドロップするかクリックして選択">
           <span class="drop-icon" aria-hidden="true">↥</span>
-          <span class="drop-copy">音声をドロップ、またはクリックして選択<small>MP3、M4A、WAV など</small></span>
+          <span class="drop-copy">音声をドロップ、またはクリックして選択<small>MP3、M4A、WAV など（M4AはWAVへ自動変換）</small></span>
         </div>
         <input id="audioInput" type="file" accept="audio/*,.m4a" hidden />
         <p id="selectedAudioText" aria-live="polite">音声ファイルはまだ選択されていません</p>
@@ -1097,6 +1097,8 @@
     let openingBgmMode = localStorage.getItem("openingBgmMode") || "overlay";
     if (!OPENING_BGM_MODES.includes(openingBgmMode)) openingBgmMode = "overlay";
     let audioFile = null;
+    let audioSelectionToken = 0;
+    let isConvertingAudio = false;
     let ffmpeg = null;
     let isLoaded = false;
     let isGenerating = false;
@@ -1834,9 +1836,15 @@
     });
 
     function updateButtonState() {
-      generateBtn.disabled = isGenerating ? isCancelling : !audioFile;
-      generateBtn.textContent = isCancelling ? "キャンセル中..." : isGenerating ? "生成をキャンセル" : "動画を生成";
-      generateBtn.classList.toggle("cancel-btn", isGenerating);
+      if (isGenerating) {
+        generateBtn.disabled = isCancelling;
+        generateBtn.textContent = isCancelling ? "キャンセル中..." : "生成をキャンセル";
+        generateBtn.classList.add("cancel-btn");
+        return;
+      }
+      generateBtn.classList.remove("cancel-btn");
+      generateBtn.disabled = isConvertingAudio || !audioFile;
+      generateBtn.textContent = isConvertingAudio ? "WAV変換中..." : "動画を生成";
     }
 
     function cancelGeneration() {
@@ -1920,16 +1928,110 @@
       outputFilenameInput.reportValidity();
     });
 
-    function setAudioFile(file) {
+    function audioBufferToWavBlob(audioBuffer) {
+      const numChannels = audioBuffer.numberOfChannels;
+      const sampleRate = audioBuffer.sampleRate;
+      const format = 1;
+      const bitDepth = 16;
+
+      const channels = [];
+      for (let ch = 0; ch < numChannels; ch++) {
+        channels.push(audioBuffer.getChannelData(ch));
+      }
+
+      const frameCount = audioBuffer.length;
+      const dataByteLength = frameCount * numChannels * (bitDepth / 8);
+      const buffer = new ArrayBuffer(44 + dataByteLength);
+      const view = new DataView(buffer);
+
+      const writeString = (offset, str) => {
+        for (let i = 0; i < str.length; i++) {
+          view.setUint8(offset + i, str.charCodeAt(i));
+        }
+      };
+
+      writeString(0, "RIFF");
+      view.setUint32(4, 36 + dataByteLength, true);
+      writeString(8, "WAVE");
+      writeString(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, format, true);
+      view.setUint16(22, numChannels, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * numChannels * (bitDepth / 8), true);
+      view.setUint16(32, numChannels * (bitDepth / 8), true);
+      view.setUint16(34, bitDepth, true);
+      writeString(36, "data");
+      view.setUint32(40, dataByteLength, true);
+
+      let offset = 44;
+      for (let i = 0; i < frameCount; i++) {
+        for (let ch = 0; ch < numChannels; ch++) {
+          const clamped = Math.max(-1, Math.min(1, channels[ch][i]));
+          const int16 = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+          view.setInt16(offset, int16, true);
+          offset += 2;
+        }
+      }
+
+      return new Blob([buffer], { type: "audio/wav" });
+    }
+
+    async function convertM4aToWavFile(m4aFile) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) {
+        throw new Error("このブラウザーは Web Audio API による音声変換に対応していません。");
+      }
+      const audioContext = new AudioCtx();
+      try {
+        const arrayBuffer = await m4aFile.arrayBuffer();
+        const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+        const wavBlob = audioBufferToWavBlob(audioBuffer);
+        const wavName = `${m4aFile.name.replace(/\.[^/.]+$/, "")}.wav`;
+        return new File([wavBlob], wavName, {
+          type: "audio/wav",
+          lastModified: Date.now(),
+        });
+      } finally {
+        await audioContext.close().catch(() => {});
+      }
+    }
+
+    async function setAudioFile(file) {
       if (!file) return;
       const supportedAudio = file.type.startsWith("audio/") || /\.(m4a|mp3|wav|aac|ogg|flac)$/i.test(file.name);
       if (!supportedAudio) {
         statusText.textContent = "音声ファイルを選択してください。";
         return;
       }
-      audioFile = file;
-      selectedAudioText.textContent = `選択中: ${file.name}`;
-      const suggestedName = `【${file.name.replace(/\.[^/.]+$/, "")}】`;
+
+      const token = ++audioSelectionToken;
+      let targetFile = file;
+      const isM4a = /\.m4a$/i.test(file.name) || /^audio\/(mp4|x-m4a)$/i.test(file.type);
+
+      if (isM4a) {
+        isConvertingAudio = true;
+        updateButtonState();
+        statusText.textContent = `${file.name} を WAV に変換中...`;
+        try {
+          targetFile = await convertM4aToWavFile(file);
+        } catch (err) {
+          if (token !== audioSelectionToken) return;
+          isConvertingAudio = false;
+          console.error("M4AからWAVへの変換に失敗しました。", err);
+          statusText.textContent = `WAV変換に失敗しました: ${err instanceof Error ? err.message : String(err)}`;
+          updateButtonState();
+          return;
+        }
+        if (token !== audioSelectionToken) return;
+        isConvertingAudio = false;
+      }
+
+      audioFile = targetFile;
+      selectedAudioText.textContent = isM4a
+        ? `選択中: ${targetFile.name}（${file.name} から変換）`
+        : `選択中: ${targetFile.name}`;
+      const suggestedName = `【${targetFile.name.replace(/\.[^/.]+$/, "")}】`;
       if (!outputFilenameInput.value.trim() || outputFilenameInput.value === suggestedOutputFilename) {
         suggestedOutputFilename = suggestedName;
         outputFilenameInput.value = suggestedName;
@@ -2120,11 +2222,14 @@
     audioDropZone.addEventListener("dragenter", (event) => updateDropZoneState(event, true));
     audioDropZone.addEventListener("dragover", (event) => updateDropZoneState(event, true));
     audioDropZone.addEventListener("dragleave", (event) => updateDropZoneState(event, false));
-    audioDropZone.addEventListener("drop", (event) => {
+    audioDropZone.addEventListener("drop", async (event) => {
       updateDropZoneState(event, false);
-      setAudioFile(event.dataTransfer.files[0]);
+      await setAudioFile(event.dataTransfer.files[0]);
     });
-    audioInput.addEventListener("change", () => setAudioFile(audioInput.files[0]));
+    audioInput.addEventListener("change", async () => {
+      await setAudioFile(audioInput.files[0]);
+      audioInput.value = "";
+    });
     bgInput.addEventListener("change", async () => {
       await addAssets(Array.from(bgInput.files), "background");
       bgInput.value = "";
@@ -2161,7 +2266,7 @@
         cancelGeneration();
         return;
       }
-      if (!audioFile) return;
+      if (isConvertingAudio || !audioFile) return;
 
       isGenerating = true;
       isCancelling = false;
@@ -2187,7 +2292,7 @@
         if (!selectedBg) throw new Error("背景画像が選択されていません。");
 
         statusText.textContent = "素材ファイルを準備中...";
-        const audioExtension = audioFile.name.match(/\.[^.]+$/)?.[0] || ".m4a";
+        const audioExtension = audioFile.name.match(/\.[^.]+$/)?.[0] || ".wav";
         const voicePath = `input_voice${audioExtension}`;
         await ff.writeFile(voicePath, await fetchFile(audioFile));
         const voiceDuration = await getMediaDuration(ff, voicePath, audioFile.name);
