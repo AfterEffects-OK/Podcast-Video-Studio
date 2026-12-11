@@ -1208,12 +1208,12 @@
               </label>
               <label class="mix-control-item">
                 <span>ED音量</span>
-                <input id="previewEdVolume" type="range" min="0" max="150" step="1" value="30" aria-label="エンディングBGMの音量（%）" />
-                <span id="previewEdVolumeVal" class="mix-val-label">30%</span>
+                <input id="previewEdVolume" type="range" min="0" max="150" step="1" value="100" aria-label="エンディングBGMの音量（%）" />
+                <span id="previewEdVolumeVal" class="mix-val-label">100%</span>
               </label>
               <label class="mix-control-item">
                 <span>EDフェード</span>
-                <input id="previewEdFadeOut" type="number" min="0" max="60" step="0.5" value="3" aria-label="エンディングBGM終了前のフェードアウト秒数" />
+                <input id="previewEdFadeOut" type="number" min="0" max="60" step="0.5" value="0" aria-label="エンディングBGM終了前のフェードアウト秒数" />
                 <span>秒</span>
               </label>
             </div>
@@ -1251,6 +1251,12 @@
       opFadeOut: "previewOpFadeOut",
       edVolume: "previewEdVolume",
       edFadeOut: "previewEdFadeOut",
+    };
+    const DEFAULT_MIX_AUDIO_SETTINGS = {
+      opVolume: 30,
+      opFadeOut: 0,
+      edVolume: 100,
+      edFadeOut: 0,
     };
     const FFMPEG_WORKER_URL = "https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/esm/worker.js";
     const DEFAULT_FURIKAERI_ENDING_BGM_URL =
@@ -1432,16 +1438,16 @@
     function getMixAudioParams() {
       const opVolumePct = Number.isFinite(previewOpVolume?.valueAsNumber)
         ? Math.max(0, previewOpVolume.valueAsNumber)
-        : 30;
+        : DEFAULT_MIX_AUDIO_SETTINGS.opVolume;
       const opFadeOutSec = Number.isFinite(previewOpFadeOut?.valueAsNumber)
         ? Math.max(0, previewOpFadeOut.valueAsNumber)
-        : 0;
+        : DEFAULT_MIX_AUDIO_SETTINGS.opFadeOut;
       const edVolumePct = Number.isFinite(previewEdVolume?.valueAsNumber)
         ? Math.max(0, previewEdVolume.valueAsNumber)
-        : 30;
+        : DEFAULT_MIX_AUDIO_SETTINGS.edVolume;
       const edFadeOutSec = Number.isFinite(previewEdFadeOut?.valueAsNumber)
         ? Math.max(0, previewEdFadeOut.valueAsNumber)
-        : 0;
+        : DEFAULT_MIX_AUDIO_SETTINGS.edFadeOut;
 
       return {
         opVolumePct,
@@ -1469,26 +1475,26 @@
 
     function applyMixAudioSettings({ opVolume, opFadeOut, edVolume, edFadeOut }) {
       if (opVolume !== undefined && previewOpVolume) {
-        previewOpVolume.value = String(normalizeNonNegativeNumber(opVolume, 30));
+        previewOpVolume.value = String(normalizeNonNegativeNumber(opVolume, DEFAULT_MIX_AUDIO_SETTINGS.opVolume));
       }
       if (opFadeOut !== undefined && previewOpFadeOut) {
-        previewOpFadeOut.value = String(normalizeNonNegativeNumber(opFadeOut, 0));
+        previewOpFadeOut.value = String(normalizeNonNegativeNumber(opFadeOut, DEFAULT_MIX_AUDIO_SETTINGS.opFadeOut));
       }
       if (edVolume !== undefined && previewEdVolume) {
-        previewEdVolume.value = String(normalizeNonNegativeNumber(edVolume, 30));
+        previewEdVolume.value = String(normalizeNonNegativeNumber(edVolume, DEFAULT_MIX_AUDIO_SETTINGS.edVolume));
       }
       if (edFadeOut !== undefined && previewEdFadeOut) {
-        previewEdFadeOut.value = String(normalizeNonNegativeNumber(edFadeOut, 3));
+        previewEdFadeOut.value = String(normalizeNonNegativeNumber(edFadeOut, DEFAULT_MIX_AUDIO_SETTINGS.edFadeOut));
       }
       syncMixControlLabels();
     }
 
     function restoreMixAudioSettingsFromStorage() {
       applyMixAudioSettings({
-        opVolume: localStorage.getItem(MIX_AUDIO_STORAGE_KEYS.opVolume) ?? 30,
-        opFadeOut: localStorage.getItem(MIX_AUDIO_STORAGE_KEYS.opFadeOut) ?? 0,
-        edVolume: localStorage.getItem(MIX_AUDIO_STORAGE_KEYS.edVolume) ?? 30,
-        edFadeOut: localStorage.getItem(MIX_AUDIO_STORAGE_KEYS.edFadeOut) ?? 3,
+        opVolume: localStorage.getItem(MIX_AUDIO_STORAGE_KEYS.opVolume) ?? DEFAULT_MIX_AUDIO_SETTINGS.opVolume,
+        opFadeOut: localStorage.getItem(MIX_AUDIO_STORAGE_KEYS.opFadeOut) ?? DEFAULT_MIX_AUDIO_SETTINGS.opFadeOut,
+        edVolume: localStorage.getItem(MIX_AUDIO_STORAGE_KEYS.edVolume) ?? DEFAULT_MIX_AUDIO_SETTINGS.edVolume,
+        edFadeOut: localStorage.getItem(MIX_AUDIO_STORAGE_KEYS.edFadeOut) ?? DEFAULT_MIX_AUDIO_SETTINGS.edFadeOut,
       });
     }
 
@@ -2566,14 +2572,14 @@
     });
 
     previewOpFadeOut.addEventListener("change", () => {
-      const valid = normalizeNonNegativeNumber(previewOpFadeOut.valueAsNumber, 0);
+      const valid = normalizeNonNegativeNumber(previewOpFadeOut.valueAsNumber, DEFAULT_MIX_AUDIO_SETTINGS.opFadeOut);
       previewOpFadeOut.value = String(valid);
       saveMixAudioSettingsToStorage();
       restartMixIfPlaying(mixTimelinePos);
     });
 
     previewEdFadeOut.addEventListener("change", () => {
-      const valid = normalizeNonNegativeNumber(previewEdFadeOut.valueAsNumber, 0);
+      const valid = normalizeNonNegativeNumber(previewEdFadeOut.valueAsNumber, DEFAULT_MIX_AUDIO_SETTINGS.edFadeOut);
       previewEdFadeOut.value = String(valid);
       saveMixAudioSettingsToStorage();
       restartMixIfPlaying(mixTimelinePos);
