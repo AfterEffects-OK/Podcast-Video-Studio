@@ -591,19 +591,31 @@
     }
     .generate-toolbar {
       display: grid;
-      grid-template-columns: minmax(120px, .8fr) minmax(0, 1.2fr);
-      align-items: end;
-      gap: 8px;
+      grid-template-columns: minmax(130px, 1fr) minmax(0, 1.1fr);
+      align-items: center;
+      gap: 10px;
+    }
+    .notification-box {
+      min-width: 0;
     }
     .notification-toggle {
       display: flex;
       align-items: center;
       gap: 6px;
-      margin-top: 7px;
+      margin-top: 0; /* ツールバー内に入ったため上余白をリセット */
       color: var(--muted);
       font-size: 10px;
       font-weight: 600;
       cursor: pointer;
+    }
+    .filename-field {
+      display: grid;
+      gap: 3px;
+      min-width: 0;
+      margin-top: 8px; /* 生成ボタン行との間に余白を追加 */
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 650;
     }
     .notification-toggle input {
       width: 14px;
@@ -625,14 +637,6 @@
       box-shadow: 0 8px 18px rgb(29 185 84 / 20%);
       font-size: 14px;
       font-weight: 750;
-    }
-    .filename-field {
-      display: grid;
-      gap: 3px;
-      min-width: 0;
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 650;
     }
     .filename-entry {
       min-height: 36px;
@@ -1021,19 +1025,21 @@
       <section class="control-card generate-card">
         <div class="generate-toolbar">
           <button id="generateBtn" class="generate-btn" type="button" disabled>動画を生成</button>
-          <label class="filename-field">
-            保存名（生成中も編集可）
-            <span class="filename-entry">
-              <input id="outputFilenameInput" type="text" maxlength="100" placeholder="【エピソード名】" aria-label="ダウンロード用ファイル名" aria-describedby="filenameStatus" />
-              <span class="filename-extension">.mp4</span>
-            </span>
-          </label>
+          <div class="notification-box">
+            <label class="notification-toggle">
+              <input id="completionNotificationToggle" type="checkbox" />
+              エンコード完了時に通知
+            </label>
+            <p id="completionNotificationStatus" class="notification-status" role="status" aria-live="polite"></p>
+          </div>
         </div>
-        <label class="notification-toggle">
-          <input id="completionNotificationToggle" type="checkbox" />
-          エンコード完了時に通知
+        <label class="filename-field">
+          保存名（生成中も編集可）
+          <span class="filename-entry">
+            <input id="outputFilenameInput" type="text" maxlength="100" placeholder="【エピソード名】" aria-label="ダウンロード用ファイル名" aria-describedby="filenameStatus" />
+            <span class="filename-extension">.mp4</span>
+          </span>
         </label>
-        <p id="completionNotificationStatus" class="notification-status" role="status" aria-live="polite"></p>
         <p id="filenameStatus" role="status" aria-live="polite" hidden></p>
         <div id="progressArea" style="display: none;">
           <progress id="progressBar" value="0" max="100"></progress>
