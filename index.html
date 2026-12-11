@@ -886,40 +886,62 @@
     .live-mix-mixers {
       grid-column: 1 / -1;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-      gap: 8px 12px;
+      grid-template-columns:
+        minmax(122px, 1.35fr)
+        minmax(74px, 0.65fr)
+        minmax(122px, 1.35fr)
+        minmax(74px, 0.65fr);
+      align-items: center;
+      gap: 6px 10px;
       padding-top: 6px;
       border-top: 1px solid var(--border);
     }
     .mix-control-item {
       display: grid;
-      grid-template-columns: 56px minmax(0, 1fr) auto;
+      min-width: 0;
       align-items: center;
-      gap: 6px;
+      gap: 4px;
       color: var(--muted);
       font-size: 10px;
       font-weight: 600;
       white-space: nowrap;
     }
+    .mix-control-item--volume {
+      grid-template-columns: 44px minmax(48px, 1fr) auto;
+    }
+    .mix-control-item--fade {
+      grid-template-columns: 44px minmax(38px, 1fr) auto;
+    }
     .mix-control-item input[type="range"] {
       width: 100%;
-      min-width: 0;
+      min-width: 48px;
       cursor: pointer;
       accent-color: var(--accent);
     }
     .mix-control-item input[type="number"] {
       width: 100%;
-      min-width: 0;
+      min-width: 38px;
       min-height: 28px;
-      padding: 3px 6px;
+      padding: 3px 4px;
       font-size: 11px;
       text-align: right;
     }
     .mix-val-label {
-      min-width: 34px;
+      min-width: 30px;
       color: var(--text);
       text-align: right;
       font-variant-numeric: tabular-nums;
+    }
+    @media (max-width: 760px) {
+      .live-mix-mixers {
+        grid-template-columns: minmax(130px, 1.45fr) minmax(76px, 0.75fr);
+      }
+      .mix-control-item--volume {
+        grid-template-columns: 44px minmax(64px, 1fr) auto;
+      }
+      .mix-control-item--fade {
+        grid-template-columns: 44px minmax(42px, 1fr) auto;
+      }
     }
     .live-mix-note {
       grid-column: 1 / -1;
@@ -1260,32 +1282,28 @@
               <span id="liveMixTimeText" class="live-mix-time">00:00 / 00:00</span>
             </div>
           </div>
-          <div class="live-mix-controls">
-            <button id="liveMixPlayBtn" class="secondary-button" type="button">合成プレビュー再生</button>
-            <button id="liveMixStopBtn" class="small-button" type="button" disabled>停止</button>
-            <input id="liveMixSeek" class="live-mix-seek" type="range" min="0" max="100" step="0.1" value="0" aria-label="合成プレビューの再生位置" />
             <div class="live-mix-mixers" aria-label="OP・ED BGMの音量とフェードアウト調整">
-              <label class="mix-control-item">
-                <span>OP音量</span>
-                <input id="previewOpVolume" type="range" min="0" max="150" step="1" value="30" aria-label="オープニングBGMの音量（%）" />
-                <span id="previewOpVolumeVal" class="mix-val-label">30%</span>
-              </label>
-              <label class="mix-control-item">
-                <span>OPフェード</span>
-                <input id="previewOpFadeOut" type="number" min="0" max="60" step="0.5" value="0" aria-label="オープニングBGM終了前のフェードアウト秒数" />
-                <span>秒</span>
-              </label>
-              <label class="mix-control-item">
-                <span>ED音量</span>
-                <input id="previewEdVolume" type="range" min="0" max="150" step="1" value="100" aria-label="エンディングBGMの音量（%）" />
-                <span id="previewEdVolumeVal" class="mix-val-label">100%</span>
-              </label>
-              <label class="mix-control-item">
-                <span>EDフェード</span>
-                <input id="previewEdFadeOut" type="number" min="0" max="60" step="0.5" value="0" aria-label="エンディングBGM終了前のフェードアウト秒数" />
-                <span>秒</span>
-              </label>
-            </div>
+                <label class="mix-control-item mix-control-item--volume">
+                  <span>OP音量</span>
+                  <input id="previewOpVolume" type="range" min="0" max="150" step="1" value="30" aria-label="オープニングBGMの音量（%）" />
+                  <span id="previewOpVolumeVal" class="mix-val-label">30%</span>
+                </label>
+                <label class="mix-control-item mix-control-item--fade">
+                  <span>OPフェード</span>
+                  <input id="previewOpFadeOut" type="number" min="0" max="60" step="0.5" value="0" aria-label="オープニングBGM終了前のフェードアウト秒数" />
+                  <span>秒</span>
+                </label>
+                <label class="mix-control-item mix-control-item--volume">
+                  <span>ED音量</span>
+                  <input id="previewEdVolume" type="range" min="0" max="150" step="1" value="100" aria-label="エンディングBGMの音量（%）" />
+                  <span id="previewEdVolumeVal" class="mix-val-label">100%</span>
+                </label>
+                <label class="mix-control-item mix-control-item--fade">
+                  <span>EDフェード</span>
+                  <input id="previewEdFadeOut" type="number" min="0" max="60" step="0.5" value="0" aria-label="エンディングBGM終了前のフェードアウト秒数" />
+                  <span>秒</span>
+                </label>
+              </div>
             <p id="liveMixStatusNote" class="live-mix-note">OP/EDの音量・フェードアウト設定は合成プレビューとMP4書き出しの両方に反映されます（amix normalize=0 + alimiter）。</p>
           </div>
         </div>
