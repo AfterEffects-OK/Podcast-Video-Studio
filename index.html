@@ -781,6 +781,7 @@
       flex-direction: column;
       min-width: 0;
       min-height: 0;
+      overflow: hidden;
       margin: 0;
       padding: 14px;
     }
@@ -810,7 +811,7 @@
     }
     .preview-stage {
       position: relative;
-      flex: 1;
+      flex: 1 1 auto;
       display: grid;
       place-items: center;
       min-height: 0;
@@ -824,16 +825,18 @@
     .live-mix-preview {
       width: 100%;
       height: 100%;
+      min-height: 0;
       display: grid;
-      grid-template-rows: minmax(0, 1fr) auto;
+      grid-template-rows: minmax(110px, 1fr) auto;
       gap: 10px;
-      padding: 14px;
+      padding: 12px;
+      overflow-y: auto;
     }
     .live-mix-canvas {
       position: relative;
       width: 100%;
       height: 100%;
-      min-height: 0;
+      min-height: 110px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -843,6 +846,8 @@
       background: #070b14;
     }
     .live-mix-canvas img {
+      max-width: 100%;
+      max-height: 100%;
       width: 100%;
       height: 100%;
       object-fit: contain;
@@ -869,6 +874,7 @@
       font-variant-numeric: tabular-nums;
     }
     .live-mix-controls {
+      flex-shrink: 0;
       container-type: inline-size;
       display: grid;
       grid-template-columns: auto auto minmax(0, 1fr);
