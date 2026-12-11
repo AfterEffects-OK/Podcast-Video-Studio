@@ -156,7 +156,8 @@
     }
     button,
     select,
-    input[type="number"] {
+    input[type="number"],
+    input[type="date"] {
       min-height: 36px;
       padding: 7px 10px;
       border: 1px solid var(--border);
@@ -617,6 +618,32 @@
       color: var(--muted);
       font-size: 10px;
       font-weight: 650;
+    }
+    .broadcast-date-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 650;
+    }
+    .broadcast-date-row label {
+      white-space: nowrap;
+    }
+    #broadcastDateInput {
+      flex: 1;
+      min-width: 0;
+      min-height: 30px;
+      padding: 4px 8px;
+      font-size: 11px;
+    }
+    #resetTodayBtn {
+      min-height: 30px;
+      padding: 4px 8px;
+      font-size: 10px;
+      font-weight: 650;
+      white-space: nowrap;
     }
     .notification-toggle input {
       width: 14px;
@@ -1140,10 +1167,15 @@
             <p id="completionNotificationStatus" class="notification-status" role="status" aria-live="polite"></p>
           </div>
         </div>
+        <div class="broadcast-date-row">
+          <label for="broadcastDateInput">配信日</label>
+          <input id="broadcastDateInput" type="date" aria-label="配信日（保存名の自動合成に使用）" />
+          <button id="resetTodayBtn" type="button">今日</button>
+        </div>
         <label class="filename-field">
           保存名（生成中も編集可）
           <span class="filename-entry">
-            <input id="outputFilenameInput" type="text" maxlength="100" placeholder="【エピソード名】" aria-label="ダウンロード用ファイル名" aria-describedby="filenameStatus" />
+            <input id="outputFilenameInput" type="text" maxlength="120" placeholder="【エピソード名】12月11日(金)配信のふりかえりラジオ📻" aria-label="ダウンロード用ファイル名" aria-describedby="filenameStatus" />
             <span class="filename-extension">.mp4</span>
           </span>
         </label>
@@ -1271,6 +1303,7 @@
       "bg-edit2",
       "bg-cloud",
     ];
+    const WEEKDAY_LABELS = ["日", "月", "火", "水", "木", "金", "土"];
 
     function createBackgroundSvg(startColor, endColor, accentColor) {
       const svg = `
@@ -1363,6 +1396,8 @@
     const generateBtn = document.getElementById("generateBtn");
     const completionNotificationToggle = document.getElementById("completionNotificationToggle");
     const completionNotificationStatus = document.getElementById("completionNotificationStatus");
+    const broadcastDateInput = document.getElementById("broadcastDateInput");
+    const resetTodayBtn = document.getElementById("resetTodayBtn");
     const progressArea = document.getElementById("progressArea");
     const progressBar = document.getElementById("progressBar");
     const progressText = document.getElementById("progressText");
@@ -1394,6 +1429,71 @@
     const assetBackupStatus = document.getElementById("assetBackupStatus");
     const themeSelect = document.getElementById("themeSelect");
     const encodingTimeText = document.getElementById("encodingTimeText");
+
+    function getTodayDateString() {
+      const now = new Date();
+      const yyyy = String(now.getFullYear());
+      const mm = String(now.getMonth() + 1).padStart(2, "0");
+      const dd = String(now.getDate()).padStart(2, "0");
+      return `${yyyy}-${mm}-${dd}`;
+    }
+
+    function parseDateInputString(dateStr) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr || "");
+      if (!match) return new Date();
+      const year = Number(match[1]);
+      const month = Number(match[2]) - 1;
+      const day = Number(match[3]);
+      return new Date(year, month, day);
+    }
+
+    function formatBroadcastDateLabel(dateStr) {
+      const date = parseDateInputString(dateStr);
+      const month = String(date.getMonth() + 1).padStart(2, "0");
+      const day = String(date.getDate()).padStart(2, "0");
+      const weekday = WEEKDAY_LABELS[date.getDay()];
+      return `${month}月${day}日(${weekday})`;
+    }
+
+    function extractBracketedTitle(rawName) {
+      const withoutExt = String(rawName || "").replace(/\.[^/.]+$/, "").trim();
+      if (!withoutExt) return "【エピソード名】";
+      const match = /【[^】]+】/.exec(withoutExt);
+      if (match) return match[0];
+      return `【${withoutExt}】`;
+    }
+
+    function buildEpisodeFilename(rawName, dateStr) {
+      const titlePart = extractBracketedTitle(rawName);
+      const dateLabel = formatBroadcastDateLabel(dateStr);
+      return `${titlePart}${dateLabel}配信のふりかえりラジオ📻`;
+    }
+
+    function applySuggestedFilename(rawName, force = false) {
+      if (!rawName) return;
+      const nextSuggested = buildEpisodeFilename(rawName, broadcastDateInput.value || getTodayDateString());
+      if (force || !outputFilenameInput.value.trim() || outputFilenameInput.value === suggestedOutputFilename) {
+        suggestedOutputFilename = nextSuggested;
+        outputFilenameInput.value = nextSuggested;
+      }
+      updateDownloadFilename();
+    }
+
+    broadcastDateInput.value = getTodayDateString();
+    broadcastDateInput.addEventListener("change", () => {
+      if (!broadcastDateInput.value) {
+        broadcastDateInput.value = getTodayDateString();
+      }
+      if (audioFile) {
+        applySuggestedFilename(audioFile.name, true);
+      }
+    });
+    resetTodayBtn.addEventListener("click", () => {
+      broadcastDateInput.value = getTodayDateString();
+      if (audioFile) {
+        applySuggestedFilename(audioFile.name, true);
+      }
+    });
 
     const completionNotificationStorageKey = "completionNotificationEnabled";
     let completionNotificationEnabled = localStorage.getItem(completionNotificationStorageKey) === "true";
@@ -2835,12 +2935,7 @@
       selectedAudioText.textContent = isM4a
         ? `選択中: ${targetFile.name}（${file.name} から変換）`
         : `選択中: ${targetFile.name}`;
-      const suggestedName = `【${targetFile.name.replace(/\.[^/.]+$/, "")}】`;
-      if (!outputFilenameInput.value.trim() || outputFilenameInput.value === suggestedOutputFilename) {
-        suggestedOutputFilename = suggestedName;
-        outputFilenameInput.value = suggestedName;
-      }
-      updateDownloadFilename();
+      applySuggestedFilename(file.name, false);
       previewVideo.pause();
       previewVideo.hidden = true;
       clearPreviewFallback();
