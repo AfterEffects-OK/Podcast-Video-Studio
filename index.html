@@ -179,6 +179,7 @@
     button:focus-visible,
     select:focus-visible,
     input:focus-visible,
+    summary:focus-visible,
     .drop-zone:focus-visible {
       outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent);
       outline-offset: 2px;
@@ -216,6 +217,39 @@
       flex: 0 0 auto;
       margin: 0;
       padding: 10px 12px;
+    }
+    .accordion-card {
+      padding: 0;
+      overflow: hidden;
+    }
+    .accordion-summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .accordion-summary::-webkit-details-marker {
+      display: none;
+    }
+    .accordion-summary h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 750;
+    }
+    .accordion-chevron {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1;
+      transition: transform .18s ease;
+    }
+    .accordion-card[open] .accordion-chevron {
+      transform: rotate(90deg);
+    }
+    .accordion-body {
+      padding: 0 12px 11px;
     }
     .section-heading {
       display: flex;
@@ -317,8 +351,7 @@
       flex: 1;
       min-width: 0;
     }
-    .background-heading .secondary-button,
-    .bgm-heading .secondary-button {
+    .accordion-summary .secondary-button {
       min-height: 30px;
       margin-left: 0;
       padding: 4px 8px;
@@ -333,6 +366,9 @@
     .bgm-select-row {
       gap: 6px;
       margin-top: 4px;
+    }
+    .bgm-select-row:first-child {
+      margin-top: 0;
     }
     .bgm-row-label {
       flex: 0 0 62px;
@@ -396,11 +432,6 @@
       font-size: 11px;
       font-weight: 650;
       white-space: nowrap;
-    }
-    .asset-actions {
-      display: flex;
-      gap: 7px;
-      margin-top: 7px;
     }
     .asset-manager-dialog {
       width: min(560px, calc(100vw - 28px));
@@ -544,26 +575,12 @@
       opacity: 0;
       cursor: pointer;
     }
-    .timing-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-top: 7px;
-      color: var(--muted);
-      font-size: 11px;
-    }
     .timing-input {
       display: flex;
       align-items: center;
       gap: 6px;
       color: var(--text);
       white-space: nowrap;
-    }
-    .timing-input input {
-      width: 70px;
-      min-height: 32px;
-      text-align: right;
     }
     .helper-text {
       margin: 6px 0 0;
@@ -996,6 +1013,15 @@
       .control-card {
         padding: 6px 10px;
       }
+      .accordion-card {
+        padding: 0;
+      }
+      .accordion-summary {
+        padding: 7px 10px;
+      }
+      .accordion-body {
+        padding: 0 10px 8px;
+      }
       .section-heading {
         margin-bottom: 5px;
       }
@@ -1097,10 +1123,11 @@
         <p id="selectedAudioText" aria-live="polite">音声ファイルはまだ選択されていません</p>
       </section>
 
-      <section class="control-card">
-        <div class="section-heading background-heading">
+      <details id="bgAccordion" class="control-card accordion-card" open>
+        <summary class="accordion-summary">
           <span class="step-number">02</span>
           <h2>背景画像</h2>
+          <span class="accordion-chevron" aria-hidden="true">▸</span>
           <div class="section-actions">
             <button id="editBackgroundsBtn" class="secondary-button" type="button" aria-label="背景画像リストを編集">編集</button>
             <label id="addBgBtn" class="secondary-button file-picker-button">
@@ -1108,17 +1135,20 @@
               <input id="bgInput" class="file-picker-input" type="file" accept="image/*" multiple aria-label="追加する背景画像を選択" />
             </label>
           </div>
+        </summary>
+        <div class="accordion-body">
+          <div class="asset-selection">
+            <img id="backgroundPreview" alt="" />
+            <select id="bgList" class="asset-select" aria-label="背景画像を選択"></select>
+          </div>
         </div>
-        <div class="asset-selection">
-          <img id="backgroundPreview" alt="" />
-          <select id="bgList" class="asset-select" aria-label="背景画像を選択"></select>
-        </div>
-      </section>
+      </details>
 
-      <section class="control-card">
-        <div class="section-heading bgm-heading">
+      <details id="bgmAccordion" class="control-card accordion-card" open>
+        <summary class="accordion-summary">
           <span class="step-number">03</span>
           <h2>BGM設定 <span class="optional-label">任意</span></h2>
+          <span class="accordion-chevron" aria-hidden="true">▸</span>
           <div class="section-actions">
             <button id="editBgmsBtn" class="secondary-button" type="button" aria-label="BGMリストを編集">編集</button>
             <label id="addBgmBtn" class="secondary-button file-picker-button">
@@ -1126,35 +1156,37 @@
               <input id="bgmInput" class="file-picker-input" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" multiple aria-label="追加するBGM素材を選択" />
             </label>
           </div>
+        </summary>
+        <div class="accordion-body">
+          <div class="bgm-select-row">
+            <label class="bgm-row-label" for="openingBgmList">オープニング</label>
+            <select id="openingBgmList" aria-label="オープニングBGMを選択"></select>
+          </div>
+          <div id="openingBgmSettings" class="opening-bgm-settings" hidden>
+            <label for="openingBgmMode">開始位置</label>
+            <select id="openingBgmMode" aria-label="オープニングBGMの開始位置">
+              <option value="overlay">音声と同時に重ねる</option>
+              <option value="beforeOverlap">BGM先行で重ねる</option>
+              <option value="afterOverlap">音声開始後に重ねる</option>
+              <option value="beforeVoice">BGM後に音声を開始</option>
+            </select>
+            <label for="openingBgmDurationInput">再生秒</label>
+            <input id="openingBgmDurationInput" type="number" min="0" step="0.1" value="0" aria-label="オープニングBGMの再生秒数。0は素材全体" aria-describedby="openingBgmHelp" />
+            <label id="openingBgmOffsetLabel" for="openingBgmOffsetInput" hidden>先行秒</label>
+            <input id="openingBgmOffsetInput" type="number" min="0" step="0.1" value="2" aria-label="音声とオープニングBGMの開始時間差（秒）" hidden />
+          </div>
+          <div class="bgm-select-row">
+            <label class="bgm-row-label" for="bgmList">エンディング</label>
+            <select id="bgmList" class="asset-select" aria-label="エンディングBGMを選択"></select>
+            <span id="bgmTimingRow" class="timing-input ending-timing" hidden>
+              <span>重ね</span>
+              <input id="bgmOverlapInput" type="number" min="0" step="0.1" aria-label="エンディングBGMを音声終了の何秒前から重ねるか" />
+              <span>秒前</span>
+            </span>
+          </div>
+          <p id="openingBgmHelp" class="helper-text bgm-helper-text">再生秒数0は素材全体、長い指定はループ。背景はBGM終了まで表示されます。</p>
         </div>
-        <div class="bgm-select-row">
-          <label class="bgm-row-label" for="openingBgmList">オープニング</label>
-          <select id="openingBgmList" aria-label="オープニングBGMを選択"></select>
-        </div>
-        <div id="openingBgmSettings" class="opening-bgm-settings" hidden>
-          <label for="openingBgmMode">開始位置</label>
-          <select id="openingBgmMode" aria-label="オープニングBGMの開始位置">
-            <option value="overlay">音声と同時に重ねる</option>
-            <option value="beforeOverlap">BGM先行で重ねる</option>
-            <option value="afterOverlap">音声開始後に重ねる</option>
-            <option value="beforeVoice">BGM後に音声を開始</option>
-          </select>
-          <label for="openingBgmDurationInput">再生秒</label>
-          <input id="openingBgmDurationInput" type="number" min="0" step="0.1" value="0" aria-label="オープニングBGMの再生秒数。0は素材全体" aria-describedby="openingBgmHelp" />
-          <label id="openingBgmOffsetLabel" for="openingBgmOffsetInput" hidden>先行秒</label>
-          <input id="openingBgmOffsetInput" type="number" min="0" step="0.1" value="2" aria-label="音声とオープニングBGMの開始時間差（秒）" hidden />
-        </div>
-        <div class="bgm-select-row">
-          <label class="bgm-row-label" for="bgmList">エンディング</label>
-          <select id="bgmList" class="asset-select" aria-label="エンディングBGMを選択"></select>
-          <span id="bgmTimingRow" class="timing-input ending-timing" hidden>
-            <span>重ね</span>
-            <input id="bgmOverlapInput" type="number" min="0" step="0.1" aria-label="エンディングBGMを音声終了の何秒前から重ねるか" />
-            <span>秒前</span>
-          </span>
-        </div>
-        <p id="openingBgmHelp" class="helper-text bgm-helper-text">再生秒数0は素材全体、長い指定はループ。背景はBGM終了まで表示されます。</p>
-      </section>
+      </details>
 
       <section class="control-card generate-card">
         <div class="generate-toolbar">
@@ -1430,6 +1462,12 @@
     const themeSelect = document.getElementById("themeSelect");
     const encodingTimeText = document.getElementById("encodingTimeText");
 
+    for (const control of [editBackgroundsBtn, addBgBtn, editBgmsBtn, addBgmBtn]) {
+      control.addEventListener("click", (event) => {
+        event.stopPropagation();
+      });
+    }
+
     function getTodayDateString() {
       const now = new Date();
       const yyyy = String(now.getFullYear());
@@ -1503,7 +1541,6 @@
     let encodingProgress = 0;
     let encodingTimerId = null;
 
-    // 事前合成プレビュー用状態
     let mixAudioCtx = null;
     let mixMasterLimiter = null;
     let mixActiveNodes = [];
@@ -1958,8 +1995,10 @@
 
       const notificationApi = window.Notification;
       if (!window.isSecureContext || !notificationApi) {
-        completionNotificationEnabled = false;
+        completionNotificationToggle.disabled = true;
         completionNotificationToggle.checked = false;
+        completionNotificationEnabled = false;
+        localStorage.removeItem(completionNotificationStorageKey);
         completionNotificationStatus.textContent = "このブラウザーでは完了通知を利用できません。";
         return;
       }
