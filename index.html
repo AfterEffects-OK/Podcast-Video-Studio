@@ -1096,6 +1096,10 @@
     const ASSET_STORE_NAME = "assets";
     const OPENING_BGM_MODES = ["overlay", "beforeOverlap", "afterOverlap", "beforeVoice"];
     const FFMPEG_WORKER_URL = "https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/esm/worker.js";
+    const DEFAULT_FURIKAERI_ENDING_BGM_URL =
+      "https://raw.githubusercontent.com/AfterEffects-OK/Podcast-Video-Studio/main/%E3%81%B5%E3%82%8A%E3%81%8B%E3%81%88%E3%82%8A%E3%83%A9%E3%82%B8%E3%82%AA_%E3%82%A8%E3%83%B3%E3%83%87%E3%82%A3%E3%83%B3%E3%82%B0.mp3";
+    const DEFAULT_FURIKAERI_ENDING_BGM_ID = "default-furikaeri-ending";
+    const DEFAULT_BGM_OVERLAP_SECONDS = 20;
 
     function createBackgroundSvg(startColor, endColor, accentColor) {
       const svg = `
@@ -1118,9 +1122,18 @@
       { id: "bg2", label: "プリセット 2", src: createBackgroundSvg("#42275a", "#734b6d", "#f7b7a3") },
       { id: "bg3", label: "プリセット 3", src: createBackgroundSvg("#134e5e", "#71b280", "#d9ed92") },
     ];
-    const bgmPresets = [];
+    const bgmPresets = [
+      {
+        id: DEFAULT_FURIKAERI_ENDING_BGM_ID,
+        label: "ふりかえりラジオ_エンディング.mp3",
+        src: DEFAULT_FURIKAERI_ENDING_BGM_URL,
+        overlapSeconds: DEFAULT_BGM_OVERLAP_SECONDS,
+        openingDurationSeconds: 0,
+        openingOffsetSeconds: 2,
+      },
+    ];
     let selectedBgId = localStorage.getItem("selectedBackgroundId") || "bg1";
-    let selectedBgmId = localStorage.getItem("selectedBgmId") || "";
+    let selectedBgmId = localStorage.getItem("selectedBgmId") ?? DEFAULT_FURIKAERI_ENDING_BGM_ID;
     let selectedOpeningBgmId = localStorage.getItem("selectedOpeningBgmId") || "";
     let openingBgmMode = localStorage.getItem("openingBgmMode") || "overlay";
     if (!OPENING_BGM_MODES.includes(openingBgmMode)) openingBgmMode = "overlay";
@@ -1189,6 +1202,10 @@
     let encodingStartedAt = null;
     let encodingProgress = 0;
     let encodingTimerId = null;
+
+    function getBgmSource(bgm) {
+      return bgm?.blob || bgm?.src || "";
+    }
 
     function initializeCompletionNotification() {
       const notificationApi = window.Notification;
@@ -1365,6 +1382,7 @@
     }
 
     async function storeAsset(asset) {
+      if (!asset?.blob) return;
       return storeAssets([asset]);
     }
 
@@ -1401,7 +1419,7 @@
 
     async function exportAssetBackup() {
       const assets = (await getStoredAssets()).filter((asset) =>
-        asset.kind === "background" || asset.kind === "bgm");
+        (asset.kind === "background" || asset.kind === "bgm") && asset.blob);
       const backup = {
         format: "podcast-video-maker-assets",
         version: 1,
@@ -1416,7 +1434,7 @@
           kind: asset.kind,
           label: asset.label,
           type: asset.blob.type || "application/octet-stream",
-          overlapSeconds: asset.kind === "bgm" ? asset.overlapSeconds ?? 5 : undefined,
+          overlapSeconds: asset.kind === "bgm" ? asset.overlapSeconds ?? DEFAULT_BGM_OVERLAP_SECONDS : undefined,
           openingDurationSeconds: asset.kind === "bgm" ? asset.openingDurationSeconds ?? 0 : undefined,
           openingOffsetSeconds: asset.kind === "bgm" ? asset.openingOffsetSeconds ?? 2 : undefined,
           createdAt: asset.createdAt || Date.now(),
@@ -1496,7 +1514,7 @@
           label: entry.label,
           blob,
           createdAt: Number.isFinite(entry.createdAt) ? entry.createdAt : Date.now(),
-          overlapSeconds: entry.kind === "bgm" ? entry.overlapSeconds ?? 5 : undefined,
+          overlapSeconds: entry.kind === "bgm" ? entry.overlapSeconds ?? DEFAULT_BGM_OVERLAP_SECONDS : undefined,
           openingDurationSeconds: entry.kind === "bgm" ? entry.openingDurationSeconds ?? 0 : undefined,
           openingOffsetSeconds: entry.kind === "bgm" ? entry.openingOffsetSeconds ?? 2 : undefined,
         });
@@ -1507,10 +1525,12 @@
         throw new Error("バックアップの選択背景が素材一覧にありません。");
       }
       if (typeof settings.selectedBgmId === "string" && settings.selectedBgmId !== "" &&
+          settings.selectedBgmId !== DEFAULT_FURIKAERI_ENDING_BGM_ID &&
           idKindMap.get(settings.selectedBgmId) !== "bgm") {
         throw new Error("バックアップの選択BGMが素材一覧にありません。");
       }
       if (typeof settings.selectedOpeningBgmId === "string" && settings.selectedOpeningBgmId !== "" &&
+          settings.selectedOpeningBgmId !== DEFAULT_FURIKAERI_ENDING_BGM_ID &&
           idKindMap.get(settings.selectedOpeningBgmId) !== "bgm") {
         throw new Error("バックアップの選択オープニングBGMが素材一覧にありません。");
       }
@@ -1628,7 +1648,7 @@
         selectedOpening ? `${selectedOpening.label}のオープニングBGM再生秒数。0は素材全体` : "オープニングBGMの再生秒数。0は素材全体",
       );
       bgmTimingRow.hidden = !selected;
-      bgmOverlapInput.value = String(selected?.overlapSeconds ?? 5);
+      bgmOverlapInput.value = String(selected?.overlapSeconds ?? DEFAULT_BGM_OVERLAP_SECONDS);
       bgmOverlapInput.setAttribute(
         "aria-label",
         selected ? `${selected.label}を音声終了の何秒前から重ねるか` : "BGMを音声終了の何秒前から重ねるか",
@@ -1640,7 +1660,7 @@
       assetManagerTitle.textContent = kind === "background" ? "背景画像リストの編集" : "BGMリストの編集";
       assetManagerNote.textContent = kind === "background"
         ? "標準プリセットは削除できません。追加した背景画像はここから削除できます。"
-        : "重ねる秒数はBGMごとに保存されます。削除するとオープニング／エンディング両方のリストから外れます。";
+        : "標準BGMは削除できません。重ねる秒数はBGMごとに保存されます。削除するとオープニング／エンディング両方のリストから外れます。";
       assetManagerList.replaceChildren();
 
       if (!assets.length) {
@@ -1679,7 +1699,7 @@
           overlapInput.type = "number";
           overlapInput.min = "0";
           overlapInput.step = "0.1";
-          overlapInput.value = String(asset.overlapSeconds ?? 5);
+          overlapInput.value = String(asset.overlapSeconds ?? DEFAULT_BGM_OVERLAP_SECONDS);
           overlapInput.setAttribute("aria-label", `${asset.label}を音声終了の何秒前から重ねるか`);
           overlapInput.addEventListener("change", () => {
             saveBgmOverlap(asset, overlapInput, (message) => {
@@ -1728,7 +1748,7 @@
 
     async function saveBgmOverlap(asset, input, reportStatus) {
       const value = input.valueAsNumber;
-      const previousValue = asset.overlapSeconds ?? 5;
+      const previousValue = asset.overlapSeconds ?? DEFAULT_BGM_OVERLAP_SECONDS;
       if (!Number.isFinite(value) || value < 0) {
         input.value = String(previousValue);
         reportStatus("重ねる秒数は0以上の数値を入力してください。");
@@ -2130,7 +2150,7 @@
             label: file.name,
             blob: file,
             createdAt: Date.now(),
-            overlapSeconds: kind === "bgm" ? 5 : undefined,
+            overlapSeconds: kind === "bgm" ? DEFAULT_BGM_OVERLAP_SECONDS : undefined,
             openingDurationSeconds: kind === "bgm" ? 0 : undefined,
             openingOffsetSeconds: kind === "bgm" ? 2 : undefined,
           };
@@ -2219,7 +2239,7 @@
             asset.src = URL.createObjectURL(asset.blob);
             backgroundPresets.push(asset);
           } else if (asset.kind === "bgm") {
-            if (!Number.isFinite(asset.overlapSeconds)) asset.overlapSeconds = 5;
+            if (!Number.isFinite(asset.overlapSeconds)) asset.overlapSeconds = DEFAULT_BGM_OVERLAP_SECONDS;
             if (!Number.isFinite(asset.openingDurationSeconds) || asset.openingDurationSeconds < 0) {
               asset.openingDurationSeconds = 0;
             }
@@ -2234,7 +2254,9 @@
         statusText.textContent = "保存済み素材を読み込めませんでした。ブラウザーの保存領域を確認してください。";
       }
       if (!backgroundPresets.some((bg) => bg.id === selectedBgId)) selectedBgId = "bg1";
-      if (!bgmPresets.some((bgm) => bgm.id === selectedBgmId)) selectedBgmId = "";
+      if (selectedBgmId !== "" && !bgmPresets.some((bgm) => bgm.id === selectedBgmId)) {
+        selectedBgmId = DEFAULT_FURIKAERI_ENDING_BGM_ID;
+      }
       if (!bgmPresets.some((bgm) => bgm.id === selectedOpeningBgmId)) selectedOpeningBgmId = "";
       renderBackgrounds();
       renderBgms();
@@ -2333,7 +2355,7 @@
           statusText.textContent = "オープニングBGMを準備中...";
           const openingExtension = selectedOpeningBgm.label.match(/\.[^.]+$/)?.[0] || ".mp3";
           openingBgmPath = `opening_bgm${openingExtension}`;
-          await ff.writeFile(openingBgmPath, await fetchFile(selectedOpeningBgm.blob));
+          await ff.writeFile(openingBgmPath, await fetchFile(getBgmSource(selectedOpeningBgm)));
           const sourceDuration = await getMediaDuration(ff, openingBgmPath, selectedOpeningBgm.label);
           if (sourceDuration <= 0) throw new Error(`${selectedOpeningBgm.label}の長さが0秒です。`);
           const requestedDuration = Number(selectedOpeningBgm.openingDurationSeconds ?? 0);
@@ -2392,9 +2414,9 @@
         if (selectedBgm) {
           const bgmExtension = selectedBgm.label.match(/\.[^.]+$/)?.[0] || ".mp3";
           endingBgmPath = `ending_bgm${bgmExtension}`;
-          await ff.writeFile(endingBgmPath, await fetchFile(selectedBgm.blob));
+          await ff.writeFile(endingBgmPath, await fetchFile(getBgmSource(selectedBgm)));
           endingBgmDuration = await getMediaDuration(ff, endingBgmPath, selectedBgm.label);
-          const overlapSeconds = Number(selectedBgm.overlapSeconds ?? 5);
+          const overlapSeconds = Number(selectedBgm.overlapSeconds ?? DEFAULT_BGM_OVERLAP_SECONDS);
           if (!Number.isFinite(overlapSeconds) || overlapSeconds < 0 || overlapSeconds >= voiceDuration) {
             throw new Error(`重ねる秒数（${overlapSeconds}秒）は音声の長さ（${voiceDuration.toFixed(1)}秒）より短くしてください。`);
           }
