@@ -834,6 +834,44 @@
       cursor: pointer;
       accent-color: var(--accent);
     }
+    .live-mix-mixers {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 8px 12px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+    }
+    .mix-control-item {
+      display: grid;
+      grid-template-columns: 56px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .mix-control-item input[type="range"] {
+      width: 100%;
+      min-width: 0;
+      cursor: pointer;
+      accent-color: var(--accent);
+    }
+    .mix-control-item input[type="number"] {
+      width: 100%;
+      min-width: 0;
+      min-height: 28px;
+      padding: 3px 6px;
+      font-size: 11px;
+      text-align: right;
+    }
+    .mix-val-label {
+      min-width: 34px;
+      color: var(--text);
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
     .live-mix-note {
       grid-column: 1 / -1;
       margin: 0;
@@ -1157,7 +1195,29 @@
             <button id="liveMixPlayBtn" class="secondary-button" type="button">合成プレビュー再生</button>
             <button id="liveMixStopBtn" class="small-button" type="button" disabled>停止</button>
             <input id="liveMixSeek" class="live-mix-seek" type="range" min="0" max="100" step="0.1" value="0" aria-label="合成プレビューの再生位置" />
-            <p id="liveMixStatusNote" class="live-mix-note">選択中の背景と音声・OP/ED BGMの開始・重ねタイミングをリアルタイム再生で確認できます。</p>
+            <div class="live-mix-mixers" aria-label="OP・ED BGMの音量とフェードアウト調整">
+              <label class="mix-control-item">
+                <span>OP音量</span>
+                <input id="previewOpVolume" type="range" min="0" max="150" step="1" value="30" aria-label="オープニングBGMの音量（%）" />
+                <span id="previewOpVolumeVal" class="mix-val-label">30%</span>
+              </label>
+              <label class="mix-control-item">
+                <span>OPフェード</span>
+                <input id="previewOpFadeOut" type="number" min="0" max="60" step="0.5" value="0" aria-label="オープニングBGM終了前のフェードアウト秒数" />
+                <span>秒</span>
+              </label>
+              <label class="mix-control-item">
+                <span>ED音量</span>
+                <input id="previewEdVolume" type="range" min="0" max="150" step="1" value="30" aria-label="エンディングBGMの音量（%）" />
+                <span id="previewEdVolumeVal" class="mix-val-label">30%</span>
+              </label>
+              <label class="mix-control-item">
+                <span>EDフェード</span>
+                <input id="previewEdFadeOut" type="number" min="0" max="60" step="0.5" value="3" aria-label="エンディングBGM終了前のフェードアウト秒数" />
+                <span>秒</span>
+              </label>
+            </div>
+            <p id="liveMixStatusNote" class="live-mix-note">OP/EDの音量・フェードアウト設定は合成プレビューとMP4書き出しの両方に反映されます（amix normalize=0 + alimiter）。</p>
           </div>
         </div>
         <video id="previewVideo" controls hidden></video>
@@ -1305,6 +1365,12 @@
     const liveMixPlayBtn = document.getElementById("liveMixPlayBtn");
     const liveMixStopBtn = document.getElementById("liveMixStopBtn");
     const liveMixSeek = document.getElementById("liveMixSeek");
+    const previewOpVolume = document.getElementById("previewOpVolume");
+    const previewOpVolumeVal = document.getElementById("previewOpVolumeVal");
+    const previewOpFadeOut = document.getElementById("previewOpFadeOut");
+    const previewEdVolume = document.getElementById("previewEdVolume");
+    const previewEdVolumeVal = document.getElementById("previewEdVolumeVal");
+    const previewEdFadeOut = document.getElementById("previewEdFadeOut");
     const liveMixStatusNote = document.getElementById("liveMixStatusNote");
     const previewState = document.getElementById("previewState");
     const previewVideo = document.getElementById("previewVideo");
@@ -1327,6 +1393,7 @@
 
     // 事前合成プレビュー用状態
     let mixAudioCtx = null;
+    let mixMasterLimiter = null;
     let mixActiveNodes = [];
     let mixRafId = null;
     let mixVoiceBuffer = null;
@@ -1351,6 +1418,48 @@
       return `file:${source.name || ""}:${source.size || 0}:${source.lastModified || 0}`;
     }
 
+    function getMixAudioParams() {
+      const opVolumePct = Number.isFinite(previewOpVolume?.valueAsNumber)
+        ? Math.max(0, previewOpVolume.valueAsNumber)
+        : 30;
+      const opFadeOutSec = Number.isFinite(previewOpFadeOut?.valueAsNumber)
+        ? Math.max(0, previewOpFadeOut.valueAsNumber)
+        : 0;
+      const edVolumePct = Number.isFinite(previewEdVolume?.valueAsNumber)
+        ? Math.max(0, previewEdVolume.valueAsNumber)
+        : 30;
+      const edFadeOutSec = Number.isFinite(previewEdFadeOut?.valueAsNumber)
+        ? Math.max(0, previewEdFadeOut.valueAsNumber)
+        : 0;
+
+      return {
+        opVolumePct,
+        opGain: opVolumePct / 100,
+        opFadeOutSec,
+        edVolumePct,
+        edGain: edVolumePct / 100,
+        edFadeOutSec,
+      };
+    }
+
+    function syncMixControlLabels() {
+      const { opVolumePct, edVolumePct } = getMixAudioParams();
+      previewOpVolumeVal.textContent = `${Math.round(opVolumePct)}%`;
+      previewEdVolumeVal.textContent = `${Math.round(edVolumePct)}%`;
+    }
+    syncMixControlLabels();
+
+    function getBgmGainAt(t, trackStart, trackEnd, baseGain, fadeOutSec) {
+      if (baseGain <= 0 || t < trackStart || t >= trackEnd) return 0;
+      const fadeSec = Math.max(0, Number(fadeOutSec) || 0);
+      if (fadeSec <= 0) return baseGain;
+      const fadeStart = Math.max(trackStart, trackEnd - fadeSec);
+      if (t <= fadeStart) return baseGain;
+      const remain = Math.max(0, trackEnd - t);
+      const span = Math.max(0.001, trackEnd - fadeStart);
+      return baseGain * (remain / span);
+    }
+
     function ensureMixAudioContext() {
       if (!mixAudioCtx) {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1358,16 +1467,24 @@
           throw new Error("このブラウザーは Web Audio API に対応していません。");
         }
         mixAudioCtx = new AudioCtx();
+        const limiter = mixAudioCtx.createDynamicsCompressor();
+        limiter.threshold.value = -1.0;
+        limiter.knee.value = 0.0;
+        limiter.ratio.value = 20.0;
+        limiter.attack.value = 0.003;
+        limiter.release.value = 0.05;
+        limiter.connect(mixAudioCtx.destination);
+        mixMasterLimiter = limiter;
       }
       if (mixAudioCtx.state === "suspended") {
         mixAudioCtx.resume().catch(() => {});
       }
-      return mixAudioCtx;
+      return { ctx: mixAudioCtx, destination: mixMasterLimiter || mixAudioCtx.destination };
     }
 
     async function decodeSourceToBuffer(source) {
       if (!source) return null;
-      const ctx = ensureMixAudioContext();
+      const { ctx } = ensureMixAudioContext();
       let arrayBuffer;
       if (typeof source === "string") {
         const response = await fetch(source);
@@ -1382,8 +1499,12 @@
     function stopMixNodes() {
       for (const node of mixActiveNodes) {
         try {
-          node.stop();
-          node.disconnect();
+          if (typeof node.stop === "function") {
+            node.stop();
+          }
+          if (typeof node.disconnect === "function") {
+            node.disconnect();
+          }
         } catch (_) {}
       }
       mixActiveNodes = [];
@@ -1428,7 +1549,7 @@
         const overlapRaw = Number(bgmOverlapInput.valueAsNumber ?? selectedEnding.overlapSeconds ?? DEFAULT_BGM_OVERLAP_SECONDS);
         const safeOverlap = Number.isFinite(overlapRaw) && overlapRaw >= 0 ? overlapRaw : 0;
         endingStartTime = Math.max(voiceStartTime, voiceEndTime - safeOverlap);
-        endingEndTime = voiceEndTime;
+        endingEndTime = endingStartTime + mixEndingBuffer.duration;
       }
 
       const totalDuration = Math.max(voiceEndTime, openingEndTime, endingEndTime, 0);
@@ -1444,6 +1565,7 @@
         hasEnding: Boolean(selectedEnding && mixEndingBuffer && endingEndTime > endingStartTime),
         endingStartTime,
         endingEndTime,
+        endingDuration: selectedEnding && mixEndingBuffer ? mixEndingBuffer.duration : 0,
         totalDuration,
       };
     }
@@ -1522,7 +1644,7 @@
       }
 
       if (showLoadingMessage) {
-        liveMixStatusNote.textContent = "選択中の背景と音声・OP/ED BGMの開始・重ねタイミングをリアルタイム再生で確認できます。";
+        liveMixStatusNote.textContent = "OP/EDの音量・フェードアウト設定は合成プレビューとMP4書き出しの両方に反映されます（amix normalize=0 + alimiter）。";
       }
       return true;
     }
@@ -1532,21 +1654,26 @@
       const tl = computeMixTimeline();
       if (tl.totalDuration <= 0) return;
 
-      const ctx = ensureMixAudioContext();
+      const { ctx, destination } = ensureMixAudioContext();
       const now = ctx.currentTime;
       const startPos = Math.min(Math.max(0, posSec), tl.totalDuration);
+      const { opGain, opFadeOutSec, edGain, edFadeOutSec } = getMixAudioParams();
+
       mixStartedCtxTime = now;
       mixStartedTimelinePos = startPos;
       mixIsPlaying = true;
       liveMixPlayBtn.textContent = "一時停止";
       liveMixStopBtn.disabled = false;
 
-      const scheduleTrack = (buffer, trackStart, trackEnd, loop, maxDuration) => {
+      const scheduleTrack = (buffer, trackStart, trackEnd, loop, maxDuration, options = {}) => {
         if (!buffer || trackEnd <= trackStart || startPos >= trackEnd) return;
         const source = ctx.createBufferSource();
         source.buffer = buffer;
         source.loop = loop;
-        source.connect(ctx.destination);
+
+        const gainNode = ctx.createGain();
+        source.connect(gainNode);
+        gainNode.connect(destination);
 
         const playEnd = maxDuration !== undefined ? Math.min(trackEnd, trackStart + maxDuration) : trackEnd;
         if (startPos >= playEnd) return;
@@ -1562,19 +1689,54 @@
         }
 
         const remainingPlayTime = playEnd - Math.max(trackStart, startPos);
-        if (remainingPlayTime > 0) {
-          source.start(when, offset);
-          source.stop(when + remainingPlayTime);
-          mixActiveNodes.push(source);
+        if (remainingPlayTime <= 0) return;
+
+        const baseGain = options.gain ?? 1.0;
+        const fadeOutSec = options.fadeOutSec ?? 0;
+
+        if (options.isBgm) {
+          const effectiveStartTimeline = Math.max(startPos, trackStart);
+          const startGain = getBgmGainAt(effectiveStartTimeline, trackStart, playEnd, baseGain, fadeOutSec);
+          gainNode.gain.setValueAtTime(startGain, when);
+
+          if (fadeOutSec > 0) {
+            const fadeStartTimeline = Math.max(effectiveStartTimeline, playEnd - fadeOutSec);
+            const fadeStartWhen = when + Math.max(0, fadeStartTimeline - effectiveStartTimeline);
+            const fadeEndWhen = when + remainingPlayTime;
+
+            if (fadeStartWhen > when) {
+              gainNode.gain.setValueAtTime(baseGain, fadeStartWhen);
+            }
+            if (fadeEndWhen > fadeStartWhen) {
+              gainNode.gain.linearRampToValueAtTime(0.0001, fadeEndWhen);
+            }
+          }
+        } else {
+          gainNode.gain.setValueAtTime(baseGain, when);
         }
+
+        source.start(when, offset);
+        source.stop(when + remainingPlayTime);
+        mixActiveNodes.push(source, gainNode);
       };
 
-      scheduleTrack(mixVoiceBuffer, tl.voiceStartTime, tl.voiceEndTime, false, tl.voiceDuration);
+      scheduleTrack(mixVoiceBuffer, tl.voiceStartTime, tl.voiceEndTime, false, tl.voiceDuration, {
+        gain: 1.0,
+        isBgm: false,
+      });
       if (tl.hasOpening) {
-        scheduleTrack(mixOpeningBuffer, tl.openingStartTime, tl.openingEndTime, true, tl.openingDuration);
+        scheduleTrack(mixOpeningBuffer, tl.openingStartTime, tl.openingEndTime, true, tl.openingDuration, {
+          gain: opGain,
+          fadeOutSec: opFadeOutSec,
+          isBgm: true,
+        });
       }
       if (tl.hasEnding) {
-        scheduleTrack(mixEndingBuffer, tl.endingStartTime, tl.endingEndTime, true, undefined);
+        scheduleTrack(mixEndingBuffer, tl.endingStartTime, tl.endingEndTime, false, tl.endingDuration, {
+          gain: edGain,
+          fadeOutSec: edFadeOutSec,
+          isBgm: true,
+        });
       }
 
       const stepFrame = () => {
@@ -2320,6 +2482,30 @@
       restartMixIfPlaying(mixTimelinePos);
     });
 
+    previewOpVolume.addEventListener("input", () => {
+      syncMixControlLabels();
+      restartMixIfPlaying(mixTimelinePos);
+    });
+
+    previewEdVolume.addEventListener("input", () => {
+      syncMixControlLabels();
+      restartMixIfPlaying(mixTimelinePos);
+    });
+
+    previewOpFadeOut.addEventListener("change", () => {
+      if (!Number.isFinite(previewOpFadeOut.valueAsNumber) || previewOpFadeOut.valueAsNumber < 0) {
+        previewOpFadeOut.value = "0";
+      }
+      restartMixIfPlaying(mixTimelinePos);
+    });
+
+    previewEdFadeOut.addEventListener("change", () => {
+      if (!Number.isFinite(previewEdFadeOut.valueAsNumber) || previewEdFadeOut.valueAsNumber < 0) {
+        previewEdFadeOut.value = "0";
+      }
+      restartMixIfPlaying(mixTimelinePos);
+    });
+
     liveMixPlayBtn.addEventListener("click", async () => {
       if (!audioFile || isGenerating) return;
       if (mixIsPlaying) {
@@ -2757,6 +2943,36 @@
       renderBgms();
     }
 
+    function buildBgmTrackFilter({
+      inputIndex,
+      label,
+      trackDuration,
+      delaySeconds,
+      gain,
+      fadeOutSec,
+      audioFormat,
+      trimToDuration = false,
+    }) {
+      const filters = [];
+      if (trimToDuration && trackDuration > 0) {
+        filters.push(`atrim=duration=${trackDuration.toFixed(3)}`, "asetpts=PTS-STARTPTS");
+      }
+      filters.push(audioFormat);
+      if (Math.abs(gain - 1) > 1e-6) {
+        filters.push(`volume=${gain.toFixed(3)}`);
+      }
+      if (fadeOutSec > 0 && trackDuration > 0) {
+        const effectiveFade = Math.min(fadeOutSec, trackDuration);
+        const fadeStart = Math.max(0, trackDuration - effectiveFade);
+        filters.push(`afade=t=out:st=${fadeStart.toFixed(3)}:d=${effectiveFade.toFixed(3)}`);
+      }
+      const delayMs = Math.round(Math.max(0, delaySeconds) * 1000);
+      if (delayMs > 0) {
+        filters.push(`adelay=delays=${delayMs}|${delayMs}`);
+      }
+      return `[${inputIndex}:a]${filters.join(",")}[${label}]`;
+    }
+
     audioDropZone.addEventListener("click", () => audioInput.click());
     audioDropZone.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
@@ -2927,6 +3143,7 @@
             : selectedOpeningBgm
               ? "オープニングBGMと動画をエンコード中..."
               : "エンディングBGMと動画をエンコード中...";
+          const { opGain, opFadeOutSec, edGain, edFadeOutSec } = getMixAudioParams();
           const audioFormat = "aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo";
           const audioFilters = [];
           const audioTracks = [];
@@ -2938,23 +3155,39 @@
           let nextInputIndex = 2;
           if (selectedOpeningBgm) {
             args.push("-stream_loop", "-1", "-i", openingBgmPath);
-            const openingDelayMs = Math.round(openingBgmStartTime * 1000);
             audioFilters.push(
-              `[${nextInputIndex}:a]atrim=duration=${openingDuration.toFixed(3)},asetpts=PTS-STARTPTS,${audioFormat}${openingDelayMs ? `,adelay=delays=${openingDelayMs}|${openingDelayMs}` : ""}[opening]`,
+              buildBgmTrackFilter({
+                inputIndex: nextInputIndex,
+                label: "opening",
+                trackDuration: openingDuration,
+                delaySeconds: openingBgmStartTime,
+                gain: opGain,
+                fadeOutSec: opFadeOutSec,
+                audioFormat,
+                trimToDuration: true,
+              }),
             );
             audioTracks.push("[opening]");
             nextInputIndex++;
           }
           if (selectedBgm) {
             args.push("-i", endingBgmPath);
-            const endingDelayMs = Math.round(endingBgmStartTime * 1000);
             audioFilters.push(
-              `[${nextInputIndex}:a]${audioFormat},adelay=delays=${endingDelayMs}|${endingDelayMs}[ending]`,
+              buildBgmTrackFilter({
+                inputIndex: nextInputIndex,
+                label: "ending",
+                trackDuration: endingBgmDuration,
+                delaySeconds: endingBgmStartTime,
+                gain: edGain,
+                fadeOutSec: edFadeOutSec,
+                audioFormat,
+                trimToDuration: false,
+              }),
             );
             audioTracks.push("[ending]");
           }
           audioFilters.push(
-            `${audioTracks.join("")}amix=inputs=${audioTracks.length}:duration=longest:dropout_transition=0.5:normalize=1[outa]`,
+            `${audioTracks.join("")}amix=inputs=${audioTracks.length}:duration=longest:dropout_transition=0.5:normalize=0,alimiter=limit=0.95:attack=5:release=50[outa]`,
           );
           args.push(
             "-filter_complex",
