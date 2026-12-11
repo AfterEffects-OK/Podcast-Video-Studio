@@ -1310,6 +1310,10 @@
     const ASSET_DB_NAME = "podcast-video-maker";
     const ASSET_STORE_NAME = "assets";
     const OPENING_BGM_MODES = ["overlay", "beforeOverlap", "afterOverlap", "beforeVoice"];
+    const ACCORDION_STORAGE_KEYS = {
+      bg: "bgAccordionOpen",
+      bgm: "bgmAccordionOpen",
+    };
     const MIX_AUDIO_STORAGE_KEYS = {
       opVolume: "previewOpVolume",
       opFadeOut: "previewOpFadeOut",
@@ -1404,10 +1408,13 @@
     const audioInput = document.getElementById("audioInput");
     const audioDropZone = document.getElementById("audioDropZone");
     const selectedAudioText = document.getElementById("selectedAudioText");
+    const bgAccordion = document.getElementById("bgAccordion");
+    const bgmAccordion = document.getElementById("bgmAccordion");
     const bgInput = document.getElementById("bgInput");
     const bgList = document.getElementById("bgList");
     const backgroundPreview = document.getElementById("backgroundPreview");
     const editBackgroundsBtn = document.getElementById("editBackgroundsBtn");
+    const addBgBtn = document.getElementById("addBgBtn");
     const bgmInput = document.getElementById("bgmInput");
     const bgmList = document.getElementById("bgmList");
     const openingBgmList = document.getElementById("openingBgmList");
@@ -1419,6 +1426,7 @@
     const bgmTimingRow = document.getElementById("bgmTimingRow");
     const bgmOverlapInput = document.getElementById("bgmOverlapInput");
     const editBgmsBtn = document.getElementById("editBgmsBtn");
+    const addBgmBtn = document.getElementById("addBgmBtn");
     const assetManagerDialog = document.getElementById("assetManagerDialog");
     const assetManagerTitle = document.getElementById("assetManagerTitle");
     const assetManagerList = document.getElementById("assetManagerList");
@@ -1461,6 +1469,26 @@
     const assetBackupStatus = document.getElementById("assetBackupStatus");
     const themeSelect = document.getElementById("themeSelect");
     const encodingTimeText = document.getElementById("encodingTimeText");
+
+    function restoreAccordionStates() {
+      const savedBgOpen = localStorage.getItem(ACCORDION_STORAGE_KEYS.bg);
+      if (savedBgOpen === "true" || savedBgOpen === "false") {
+        bgAccordion.open = savedBgOpen === "true";
+      }
+      const savedBgmOpen = localStorage.getItem(ACCORDION_STORAGE_KEYS.bgm);
+      if (savedBgmOpen === "true" || savedBgmOpen === "false") {
+        bgmAccordion.open = savedBgmOpen === "true";
+      }
+    }
+
+    restoreAccordionStates();
+
+    bgAccordion.addEventListener("toggle", () => {
+      localStorage.setItem(ACCORDION_STORAGE_KEYS.bg, String(bgAccordion.open));
+    });
+    bgmAccordion.addEventListener("toggle", () => {
+      localStorage.setItem(ACCORDION_STORAGE_KEYS.bgm, String(bgmAccordion.open));
+    });
 
     for (const control of [editBackgroundsBtn, addBgBtn, editBgmsBtn, addBgmBtn]) {
       control.addEventListener("click", (event) => {
