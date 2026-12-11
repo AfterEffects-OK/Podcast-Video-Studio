@@ -240,8 +240,13 @@
       font-weight: 750;
     }
     .accordion-chevron {
+      width: 20px;
+      height: 20px;
+      display: inline-grid;
+      place-items: center;
+      flex: 0 0 auto;
       color: var(--muted);
-      font-size: 11px;
+      font-size: 18px;
       line-height: 1;
       transition: transform .18s ease;
     }
@@ -2037,7 +2042,6 @@
           : notificationApi.permission;
         if (permission !== "granted") {
           completionNotificationEnabled = false;
-          completionNotificationToggle.checked = false;
           localStorage.removeItem(completionNotificationStorageKey);
           completionNotificationStatus.textContent = permission === "denied"
             ? "通知が拒否されました。ブラウザーのサイト設定から許可してください。"
@@ -2051,7 +2055,6 @@
       } catch (err) {
         console.error("完了通知の許可を取得できませんでした。", err);
         completionNotificationEnabled = false;
-        completionNotificationToggle.checked = false;
         localStorage.removeItem(completionNotificationStorageKey);
         completionNotificationStatus.textContent = "通知の許可を取得できませんでした。ブラウザー設定をご確認ください。";
       }
