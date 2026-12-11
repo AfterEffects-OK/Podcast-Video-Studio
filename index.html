@@ -202,6 +202,7 @@
       flex-direction: column;
       gap: 9px;
       min-height: 0;
+      overflow-y: auto;
     }
     .control-card,
     .preview-panel {
@@ -602,7 +603,7 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      margin-top: 0; /* ツールバー内に入ったため上余白をリセット */
+      margin-top: 0;
       color: var(--muted);
       font-size: 10px;
       font-weight: 600;
@@ -612,7 +613,7 @@
       display: grid;
       gap: 3px;
       min-width: 0;
-      margin-top: 8px; /* 生成ボタン行との間に余白を追加 */
+      margin-top: 8px;
       color: var(--muted);
       font-size: 10px;
       font-weight: 650;
@@ -771,6 +772,74 @@
         radial-gradient(ellipse at 50% 40%, rgb(30 215 96 / 10%), transparent 52%),
         var(--surface-raised);
     }
+    .live-mix-preview {
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto;
+      gap: 10px;
+      padding: 14px;
+    }
+    .live-mix-canvas {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #070b14;
+    }
+    .live-mix-canvas img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .live-mix-hud {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .live-mix-badge,
+    .live-mix-time {
+      padding: 4px 9px;
+      border-radius: 7px;
+      background: rgb(7 11 20 / 78%);
+      color: #f8fafc;
+      font-size: 11px;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+    }
+    .live-mix-controls {
+      display: grid;
+      grid-template-columns: auto auto minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+    }
+    .live-mix-seek {
+      width: 100%;
+      cursor: pointer;
+      accent-color: var(--accent);
+    }
+    .live-mix-note {
+      grid-column: 1 / -1;
+      margin: 0;
+      color: var(--muted);
+      font-size: 10px;
+    }
     #previewVideo {
       width: 100%;
       height: 100%;
@@ -866,7 +935,7 @@
         margin-bottom: 5px;
       }
       .drop-zone {
-        min-height: 46px;
+        min-height: 115px;
       }
       .generate-card {
         padding: 7px 10px;
@@ -1076,6 +1145,21 @@
           <strong id="previewEmptyTitle">動画をここで確認</strong>
           <p id="previewEmptyText">左側で音声と素材を選び、「動画を生成」を押してください。</p>
         </div>
+        <div id="liveMixPreview" class="live-mix-preview" hidden>
+          <div class="live-mix-canvas">
+            <img id="liveMixBgImage" alt="合成プレビュー背景画像" />
+            <div class="live-mix-hud">
+              <span id="liveMixTrackBadge" class="live-mix-badge">待機中</span>
+              <span id="liveMixTimeText" class="live-mix-time">00:00 / 00:00</span>
+            </div>
+          </div>
+          <div class="live-mix-controls">
+            <button id="liveMixPlayBtn" class="secondary-button" type="button">合成プレビュー再生</button>
+            <button id="liveMixStopBtn" class="small-button" type="button" disabled>停止</button>
+            <input id="liveMixSeek" class="live-mix-seek" type="range" min="0" max="100" step="0.1" value="0" aria-label="合成プレビューの再生位置" />
+            <p id="liveMixStatusNote" class="live-mix-note">選択中の背景と音声・OP/ED BGMの開始・重ねタイミングをリアルタイム再生で確認できます。</p>
+          </div>
+        </div>
         <video id="previewVideo" controls hidden></video>
       </div>
       <div class="preview-footer">
@@ -1214,6 +1298,14 @@
     const previewEmpty = document.getElementById("previewEmpty");
     const previewEmptyTitle = document.getElementById("previewEmptyTitle");
     const previewEmptyText = document.getElementById("previewEmptyText");
+    const liveMixPreview = document.getElementById("liveMixPreview");
+    const liveMixBgImage = document.getElementById("liveMixBgImage");
+    const liveMixTrackBadge = document.getElementById("liveMixTrackBadge");
+    const liveMixTimeText = document.getElementById("liveMixTimeText");
+    const liveMixPlayBtn = document.getElementById("liveMixPlayBtn");
+    const liveMixStopBtn = document.getElementById("liveMixStopBtn");
+    const liveMixSeek = document.getElementById("liveMixSeek");
+    const liveMixStatusNote = document.getElementById("liveMixStatusNote");
     const previewState = document.getElementById("previewState");
     const previewVideo = document.getElementById("previewVideo");
     const downloadLink = document.getElementById("downloadLink");
@@ -1233,8 +1325,291 @@
     let encodingProgress = 0;
     let encodingTimerId = null;
 
+    // 事前合成プレビュー用状態
+    let mixAudioCtx = null;
+    let mixActiveNodes = [];
+    let mixRafId = null;
+    let mixVoiceBuffer = null;
+    let mixVoiceFileRef = null;
+    let mixOpeningBuffer = null;
+    let mixOpeningKey = "";
+    let mixEndingBuffer = null;
+    let mixEndingKey = "";
+    let mixIsPlaying = false;
+    let mixTimelinePos = 0;
+    let mixStartedCtxTime = 0;
+    let mixStartedTimelinePos = 0;
+    let mixLoadToken = 0;
+
     function getBgmSource(bgm) {
       return bgm?.blob || bgm?.src || "";
+    }
+
+    function getAssetSourceKey(source) {
+      if (!source) return "";
+      if (typeof source === "string") return `url:${source}`;
+      return `file:${source.name || ""}:${source.size || 0}:${source.lastModified || 0}`;
+    }
+
+    function ensureMixAudioContext() {
+      if (!mixAudioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) {
+          throw new Error("このブラウザーは Web Audio API に対応していません。");
+        }
+        mixAudioCtx = new AudioCtx();
+      }
+      if (mixAudioCtx.state === "suspended") {
+        mixAudioCtx.resume().catch(() => {});
+      }
+      return mixAudioCtx;
+    }
+
+    async function decodeSourceToBuffer(source) {
+      if (!source) return null;
+      const ctx = ensureMixAudioContext();
+      let arrayBuffer;
+      if (typeof source === "string") {
+        const response = await fetch(source);
+        if (!response.ok) throw new Error(`音声データの取得に失敗しました (${response.status})`);
+        arrayBuffer = await response.arrayBuffer();
+      } else {
+        arrayBuffer = await source.arrayBuffer();
+      }
+      return await ctx.decodeAudioData(arrayBuffer);
+    }
+
+    function stopMixNodes() {
+      for (const node of mixActiveNodes) {
+        try {
+          node.stop();
+          node.disconnect();
+        } catch (_) {}
+      }
+      mixActiveNodes = [];
+      if (mixRafId !== null) {
+        cancelAnimationFrame(mixRafId);
+        mixRafId = null;
+      }
+    }
+
+    function computeMixTimeline() {
+      const voiceDuration = mixVoiceBuffer ? mixVoiceBuffer.duration : 0;
+      const selectedOpening = bgmPresets.find((bgm) => bgm.id === selectedOpeningBgmId) || null;
+      const selectedEnding = bgmPresets.find((bgm) => bgm.id === selectedBgmId) || null;
+
+      let voiceStartTime = 0;
+      let openingStartTime = 0;
+      let openingDuration = 0;
+
+      if (selectedOpening && mixOpeningBuffer && mixOpeningBuffer.duration > 0) {
+        const requestedDuration = Number(openingBgmDurationInput.valueAsNumber ?? selectedOpening.openingDurationSeconds ?? 0);
+        const safeRequestedDuration = Number.isFinite(requestedDuration) && requestedDuration >= 0 ? requestedDuration : 0;
+        openingDuration = safeRequestedDuration === 0 ? mixOpeningBuffer.duration : safeRequestedDuration;
+
+        const offsetRaw = Number(openingBgmOffsetInput.valueAsNumber ?? selectedOpening.openingOffsetSeconds ?? 2);
+        const safeOffset = Number.isFinite(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0;
+
+        if (openingBgmMode === "beforeVoice") {
+          voiceStartTime = openingDuration;
+        } else if (openingBgmMode === "beforeOverlap") {
+          voiceStartTime = Math.min(safeOffset, Math.max(0, openingDuration - 0.1));
+        } else if (openingBgmMode === "afterOverlap") {
+          openingStartTime = voiceDuration > 0 ? Math.min(safeOffset, Math.max(0, voiceDuration - 0.1)) : safeOffset;
+        }
+      }
+
+      const voiceEndTime = voiceStartTime + voiceDuration;
+      const openingEndTime = selectedOpening && mixOpeningBuffer ? openingStartTime + openingDuration : 0;
+
+      let endingStartTime = 0;
+      let endingEndTime = 0;
+      if (selectedEnding && mixEndingBuffer && mixEndingBuffer.duration > 0 && voiceDuration > 0) {
+        const overlapRaw = Number(bgmOverlapInput.valueAsNumber ?? selectedEnding.overlapSeconds ?? DEFAULT_BGM_OVERLAP_SECONDS);
+        const safeOverlap = Number.isFinite(overlapRaw) && overlapRaw >= 0 ? overlapRaw : 0;
+        endingStartTime = Math.max(voiceStartTime, voiceEndTime - safeOverlap);
+        endingEndTime = voiceEndTime;
+      }
+
+      const totalDuration = Math.max(voiceEndTime, openingEndTime, endingEndTime, 0);
+
+      return {
+        voiceDuration,
+        voiceStartTime,
+        voiceEndTime,
+        hasOpening: Boolean(selectedOpening && mixOpeningBuffer && openingDuration > 0),
+        openingStartTime,
+        openingEndTime,
+        openingDuration,
+        hasEnding: Boolean(selectedEnding && mixEndingBuffer && endingEndTime > endingStartTime),
+        endingStartTime,
+        endingEndTime,
+        totalDuration,
+      };
+    }
+
+    function updateLiveMixHud(posSec, tl = computeMixTimeline()) {
+      const clampedPos = Math.min(Math.max(0, posSec), tl.totalDuration || 0);
+      liveMixTimeText.textContent = `${formatDuration(clampedPos)} / ${formatDuration(tl.totalDuration)}`;
+      if (tl.totalDuration > 0) {
+        liveMixSeek.value = String((clampedPos / tl.totalDuration) * 100);
+      } else {
+        liveMixSeek.value = "0";
+      }
+
+      const activeTracks = [];
+      if (tl.hasOpening && clampedPos >= tl.openingStartTime && clampedPos < tl.openingEndTime) {
+        activeTracks.push("OP BGM");
+      }
+      if (tl.voiceDuration > 0 && clampedPos >= tl.voiceStartTime && clampedPos < tl.voiceEndTime) {
+        activeTracks.push("本編音声");
+      }
+      if (tl.hasEnding && clampedPos >= tl.endingStartTime && clampedPos < tl.endingEndTime) {
+        activeTracks.push("ED BGM");
+      }
+      liveMixTrackBadge.textContent = activeTracks.length > 0 ? activeTracks.join(" + ") : "待機中";
+    }
+
+    function stopLiveMixPreview(resetToStart = false) {
+      stopMixNodes();
+      mixIsPlaying = false;
+      if (resetToStart) {
+        mixTimelinePos = 0;
+      }
+      liveMixPlayBtn.textContent = "合成プレビュー再生";
+      liveMixStopBtn.disabled = !mixIsPlaying && mixTimelinePos === 0;
+      updateLiveMixHud(mixTimelinePos);
+    }
+
+    async function syncLiveMixBuffers(showLoadingMessage = false) {
+      const token = ++mixLoadToken;
+      if (!audioFile) {
+        mixVoiceBuffer = null;
+        mixVoiceFileRef = null;
+        return false;
+      }
+      if (showLoadingMessage) {
+        liveMixStatusNote.textContent = "プレビュー用の音声データを読み込み中...";
+      }
+      if (mixVoiceFileRef !== audioFile || !mixVoiceBuffer) {
+        mixVoiceBuffer = await decodeSourceToBuffer(audioFile);
+        if (token !== mixLoadToken) return false;
+        mixVoiceFileRef = audioFile;
+      }
+
+      const selectedOpening = bgmPresets.find((bgm) => bgm.id === selectedOpeningBgmId) || null;
+      const openingSrc = selectedOpening ? getBgmSource(selectedOpening) : "";
+      const openingKey = selectedOpening ? `${selectedOpening.id}:${getAssetSourceKey(openingSrc)}` : "";
+      if (!openingKey) {
+        mixOpeningBuffer = null;
+        mixOpeningKey = "";
+      } else if (openingKey !== mixOpeningKey || !mixOpeningBuffer) {
+        mixOpeningBuffer = await decodeSourceToBuffer(openingSrc);
+        if (token !== mixLoadToken) return false;
+        mixOpeningKey = openingKey;
+      }
+
+      const selectedEnding = bgmPresets.find((bgm) => bgm.id === selectedBgmId) || null;
+      const endingSrc = selectedEnding ? getBgmSource(selectedEnding) : "";
+      const endingKey = selectedEnding ? `${selectedEnding.id}:${getAssetSourceKey(endingSrc)}` : "";
+      if (!endingKey) {
+        mixEndingBuffer = null;
+        mixEndingKey = "";
+      } else if (endingKey !== mixEndingKey || !mixEndingBuffer) {
+        mixEndingBuffer = await decodeSourceToBuffer(endingSrc);
+        if (token !== mixLoadToken) return false;
+        mixEndingKey = endingKey;
+      }
+
+      if (showLoadingMessage) {
+        liveMixStatusNote.textContent = "選択中の背景と音声・OP/ED BGMの開始・重ねタイミングをリアルタイム再生で確認できます。";
+      }
+      return true;
+    }
+
+    function scheduleMixFrom(posSec) {
+      stopMixNodes();
+      const tl = computeMixTimeline();
+      if (tl.totalDuration <= 0) return;
+
+      const ctx = ensureMixAudioContext();
+      const now = ctx.currentTime;
+      const startPos = Math.min(Math.max(0, posSec), tl.totalDuration);
+      mixStartedCtxTime = now;
+      mixStartedTimelinePos = startPos;
+      mixIsPlaying = true;
+      liveMixPlayBtn.textContent = "一時停止";
+      liveMixStopBtn.disabled = false;
+
+      const scheduleTrack = (buffer, trackStart, trackEnd, loop, maxDuration) => {
+        if (!buffer || trackEnd <= trackStart || startPos >= trackEnd) return;
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = loop;
+        source.connect(ctx.destination);
+
+        const playEnd = maxDuration !== undefined ? Math.min(trackEnd, trackStart + maxDuration) : trackEnd;
+        if (startPos >= playEnd) return;
+
+        let when = now;
+        let offset = 0;
+        if (startPos < trackStart) {
+          when = now + (trackStart - startPos);
+          offset = 0;
+        } else {
+          const elapsedInTrack = startPos - trackStart;
+          offset = loop ? (elapsedInTrack % buffer.duration) : Math.min(elapsedInTrack, buffer.duration);
+        }
+
+        const remainingPlayTime = playEnd - Math.max(trackStart, startPos);
+        if (remainingPlayTime > 0) {
+          source.start(when, offset);
+          source.stop(when + remainingPlayTime);
+          mixActiveNodes.push(source);
+        }
+      };
+
+      scheduleTrack(mixVoiceBuffer, tl.voiceStartTime, tl.voiceEndTime, false, tl.voiceDuration);
+      if (tl.hasOpening) {
+        scheduleTrack(mixOpeningBuffer, tl.openingStartTime, tl.openingEndTime, true, tl.openingDuration);
+      }
+      if (tl.hasEnding) {
+        scheduleTrack(mixEndingBuffer, tl.endingStartTime, tl.endingEndTime, true, undefined);
+      }
+
+      const stepFrame = () => {
+        if (!mixIsPlaying) return;
+        const currentPos = mixStartedTimelinePos + (ctx.currentTime - mixStartedCtxTime);
+        if (currentPos >= tl.totalDuration) {
+          stopLiveMixPreview(true);
+          return;
+        }
+        mixTimelinePos = currentPos;
+        updateLiveMixHud(currentPos, tl);
+        mixRafId = requestAnimationFrame(stepFrame);
+      };
+
+      mixRafId = requestAnimationFrame(stepFrame);
+    }
+
+    function refreshLiveMixPreviewStage() {
+      const mp4Shown = !previewVideo.hidden;
+      if (!audioFile || isGenerating || mp4Shown) {
+        if (mixIsPlaying) stopLiveMixPreview(false);
+        liveMixPreview.hidden = true;
+        if (!mp4Shown) {
+          previewEmpty.hidden = false;
+        }
+        return;
+      }
+
+      const selectedBg = backgroundPresets.find((bg) => bg.id === selectedBgId);
+      liveMixBgImage.src = selectedBg?.src || "";
+      liveMixBgImage.alt = selectedBg ? `${selectedBg.label}の合成プレビュー背景` : "合成プレビュー背景";
+      previewEmpty.hidden = true;
+      liveMixPreview.hidden = false;
+      previewState.textContent = mixIsPlaying ? "プレビュー再生中" : "合成プレビュー可";
+      updateLiveMixHud(mixTimelinePos);
     }
 
     function initializeCompletionNotification() {
@@ -1609,6 +1984,7 @@
       }
       renderBackgrounds();
       renderBgms();
+      refreshLiveMixPreviewStage();
       assetBackupStatus.textContent = `${storedAssets.length}件の素材をインポートしました。既存の素材は削除されていません。`;
     }
 
@@ -1620,6 +1996,8 @@
     }
 
     function showPreviewPlaceholder(title, message, state) {
+      stopLiveMixPreview(false);
+      liveMixPreview.hidden = true;
       previewVideo.hidden = true;
       previewEmpty.hidden = false;
       previewEmptyTitle.textContent = title;
@@ -1641,6 +2019,10 @@
       const selected = backgroundPresets.find((bg) => bg.id === selectedBgId);
       backgroundPreview.src = selected?.src || "";
       backgroundPreview.alt = selected ? `${selected.label}のプレビュー` : "";
+      if (liveMixBgImage) {
+        liveMixBgImage.src = selected?.src || "";
+        liveMixBgImage.alt = selected ? `${selected.label}の合成プレビュー背景` : "合成プレビュー背景";
+      }
     }
 
     function renderBgms() {
@@ -1830,7 +2212,25 @@
 
       renderBackgrounds();
       renderBgms();
+      refreshLiveMixPreviewStage();
       return true;
+    }
+
+    function restartMixIfPlaying(nextPos = mixTimelinePos) {
+      const tl = computeMixTimeline();
+      mixTimelinePos = Math.min(Math.max(0, nextPos), tl.totalDuration || 0);
+      if (mixIsPlaying) {
+        syncLiveMixBuffers(false).then((ok) => {
+          if (ok && mixIsPlaying) {
+            scheduleMixFrom(mixTimelinePos);
+          }
+        }).catch((err) => {
+          console.error(err);
+          stopLiveMixPreview(false);
+        });
+      } else {
+        updateLiveMixHud(mixTimelinePos, tl);
+      }
     }
 
     editBackgroundsBtn.addEventListener("click", () => openAssetManager("background"));
@@ -1841,24 +2241,28 @@
       selectedBgId = bgList.value;
       localStorage.setItem("selectedBackgroundId", selectedBgId);
       renderBackgrounds();
+      refreshLiveMixPreviewStage();
     });
 
     bgmList.addEventListener("change", () => {
       selectedBgmId = bgmList.value;
       localStorage.setItem("selectedBgmId", selectedBgmId);
       renderBgms();
+      restartMixIfPlaying(mixTimelinePos);
     });
 
     openingBgmList.addEventListener("change", () => {
       selectedOpeningBgmId = openingBgmList.value;
       localStorage.setItem("selectedOpeningBgmId", selectedOpeningBgmId);
       renderBgms();
+      restartMixIfPlaying(mixTimelinePos);
     });
 
     openingBgmModeSelect.addEventListener("change", () => {
       openingBgmMode = openingBgmModeSelect.value;
       localStorage.setItem("openingBgmMode", openingBgmMode);
       renderBgms();
+      restartMixIfPlaying(mixTimelinePos);
     });
 
     openingBgmDurationInput.addEventListener("change", async () => {
@@ -1881,6 +2285,7 @@
         openingBgmDurationInput.value = String(previousValue);
         statusText.textContent = "オープニングBGMの再生秒数を保存できませんでした。";
       }
+      restartMixIfPlaying(mixTimelinePos);
     });
 
     openingBgmOffsetInput.addEventListener("change", async () => {
@@ -1903,6 +2308,7 @@
         openingBgmOffsetInput.value = String(previousValue);
         statusText.textContent = "オープニングBGMの開始時間差を保存できませんでした。";
       }
+      restartMixIfPlaying(mixTimelinePos);
     });
 
     bgmOverlapInput.addEventListener("change", async () => {
@@ -1911,6 +2317,58 @@
       await saveBgmOverlap(selected, bgmOverlapInput, (message) => {
         statusText.textContent = message;
       });
+      restartMixIfPlaying(mixTimelinePos);
+    });
+
+    liveMixPlayBtn.addEventListener("click", async () => {
+      if (!audioFile || isGenerating) return;
+      if (mixIsPlaying) {
+        if (mixAudioCtx) {
+          mixTimelinePos = mixStartedTimelinePos + (mixAudioCtx.currentTime - mixStartedCtxTime);
+        }
+        stopLiveMixPreview(false);
+        refreshLiveMixPreviewStage();
+        return;
+      }
+
+      liveMixPlayBtn.disabled = true;
+      try {
+        const ready = await syncLiveMixBuffers(true);
+        if (!ready) return;
+        scheduleMixFrom(mixTimelinePos);
+        refreshLiveMixPreviewStage();
+      } catch (err) {
+        console.error("合成プレビューの再生に失敗しました。", err);
+        liveMixStatusNote.textContent = `合成プレビューを再生できませんでした: ${err instanceof Error ? err.message : String(err)}`;
+        stopLiveMixPreview(false);
+      } finally {
+        liveMixPlayBtn.disabled = false;
+      }
+    });
+
+    liveMixStopBtn.addEventListener("click", () => {
+      stopLiveMixPreview(true);
+      refreshLiveMixPreviewStage();
+    });
+
+    liveMixSeek.addEventListener("input", async () => {
+      if (!audioFile) return;
+      const tl = computeMixTimeline();
+      if (tl.totalDuration <= 0) {
+        try {
+          await syncLiveMixBuffers(false);
+        } catch (_) {}
+      }
+      const updatedTl = computeMixTimeline();
+      if (updatedTl.totalDuration <= 0) return;
+      const nextPos = (Number(liveMixSeek.value) / 100) * updatedTl.totalDuration;
+      mixTimelinePos = nextPos;
+      updateLiveMixHud(nextPos, updatedTl);
+      if (mixIsPlaying) {
+        scheduleMixFrom(nextPos);
+      } else {
+        liveMixStopBtn.disabled = mixTimelinePos === 0;
+      }
     });
 
     function updateButtonState() {
@@ -2105,6 +2563,9 @@
         isConvertingAudio = false;
       }
 
+      stopLiveMixPreview(true);
+      mixVoiceBuffer = null;
+      mixVoiceFileRef = null;
       audioFile = targetFile;
       selectedAudioText.textContent = isM4a
         ? `選択中: ${targetFile.name}（${file.name} から変換）`
@@ -2116,14 +2577,17 @@
       }
       updateDownloadFilename();
       previewVideo.pause();
+      previewVideo.hidden = true;
       clearPreviewFallback();
-      showPreviewPlaceholder(
-        "音声をセットしました",
-        "素材を確認して「動画を生成」を押すと、ここにプレビューが表示されます。",
-        "準備完了",
-      );
       statusText.textContent = "";
       updateButtonState();
+      refreshLiveMixPreviewStage();
+      try {
+        await syncLiveMixBuffers(false);
+        updateLiveMixHud(0);
+      } catch (err) {
+        console.warn("音声尺の事前取得に失敗しました。", err);
+      }
     }
 
     function updateDropZoneState(event, active) {
@@ -2203,6 +2667,7 @@
       bgmPresets.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
       renderBackgrounds();
       renderBgms();
+      refreshLiveMixPreviewStage();
       statusText.textContent = errors.length
         ? `${added}件追加しました。追加できなかった素材: ${errors.join("、")}`
         : `${added}件追加しました。次回以降もこのブラウザーで使えます。`;
@@ -2560,6 +3025,7 @@
         const blob = new Blob([uint8], { type: "video/mp4" });
         pendingOutputUrl = URL.createObjectURL(blob);
 
+        liveMixPreview.hidden = true;
         previewVideo.src = previewCompatibilityUrl || pendingOutputUrl;
         previewVideo.hidden = false;
         previewEmpty.hidden = true;
@@ -2620,6 +3086,7 @@
         isCancelling = false;
         cancelRequested = false;
         updateButtonState();
+        refreshLiveMixPreviewStage();
       }
     });
 
