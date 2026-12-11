@@ -1246,6 +1246,12 @@
     const ASSET_DB_NAME = "podcast-video-maker";
     const ASSET_STORE_NAME = "assets";
     const OPENING_BGM_MODES = ["overlay", "beforeOverlap", "afterOverlap", "beforeVoice"];
+    const MIX_AUDIO_STORAGE_KEYS = {
+      opVolume: "previewOpVolume",
+      opFadeOut: "previewOpFadeOut",
+      edVolume: "previewEdVolume",
+      edFadeOut: "previewEdFadeOut",
+    };
     const FFMPEG_WORKER_URL = "https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/esm/worker.js";
     const DEFAULT_FURIKAERI_ENDING_BGM_URL =
       "https://raw.githubusercontent.com/AfterEffects-OK/Podcast-Video-Studio/main/%E3%81%B5%E3%82%8A%E3%81%8B%E3%81%88%E3%82%8A%E3%83%A9%E3%82%B8%E3%82%AA_%E3%82%A8%E3%83%B3%E3%83%87%E3%82%A3%E3%83%B3%E3%82%B0.mp3";
@@ -1418,6 +1424,11 @@
       return `file:${source.name || ""}:${source.size || 0}:${source.lastModified || 0}`;
     }
 
+    function normalizeNonNegativeNumber(value, fallback) {
+      const num = Number(value);
+      return Number.isFinite(num) && num >= 0 ? num : fallback;
+    }
+
     function getMixAudioParams() {
       const opVolumePct = Number.isFinite(previewOpVolume?.valueAsNumber)
         ? Math.max(0, previewOpVolume.valueAsNumber)
@@ -1447,7 +1458,41 @@
       previewOpVolumeVal.textContent = `${Math.round(opVolumePct)}%`;
       previewEdVolumeVal.textContent = `${Math.round(edVolumePct)}%`;
     }
-    syncMixControlLabels();
+
+    function saveMixAudioSettingsToStorage() {
+      const { opVolumePct, opFadeOutSec, edVolumePct, edFadeOutSec } = getMixAudioParams();
+      localStorage.setItem(MIX_AUDIO_STORAGE_KEYS.opVolume, String(opVolumePct));
+      localStorage.setItem(MIX_AUDIO_STORAGE_KEYS.opFadeOut, String(opFadeOutSec));
+      localStorage.setItem(MIX_AUDIO_STORAGE_KEYS.edVolume, String(edVolumePct));
+      localStorage.setItem(MIX_AUDIO_STORAGE_KEYS.edFadeOut, String(edFadeOutSec));
+    }
+
+    function applyMixAudioSettings({ opVolume, opFadeOut, edVolume, edFadeOut }) {
+      if (opVolume !== undefined && previewOpVolume) {
+        previewOpVolume.value = String(normalizeNonNegativeNumber(opVolume, 30));
+      }
+      if (opFadeOut !== undefined && previewOpFadeOut) {
+        previewOpFadeOut.value = String(normalizeNonNegativeNumber(opFadeOut, 0));
+      }
+      if (edVolume !== undefined && previewEdVolume) {
+        previewEdVolume.value = String(normalizeNonNegativeNumber(edVolume, 30));
+      }
+      if (edFadeOut !== undefined && previewEdFadeOut) {
+        previewEdFadeOut.value = String(normalizeNonNegativeNumber(edFadeOut, 3));
+      }
+      syncMixControlLabels();
+    }
+
+    function restoreMixAudioSettingsFromStorage() {
+      applyMixAudioSettings({
+        opVolume: localStorage.getItem(MIX_AUDIO_STORAGE_KEYS.opVolume) ?? 30,
+        opFadeOut: localStorage.getItem(MIX_AUDIO_STORAGE_KEYS.opFadeOut) ?? 0,
+        edVolume: localStorage.getItem(MIX_AUDIO_STORAGE_KEYS.edVolume) ?? 30,
+        edFadeOut: localStorage.getItem(MIX_AUDIO_STORAGE_KEYS.edFadeOut) ?? 3,
+      });
+    }
+
+    restoreMixAudioSettingsFromStorage();
 
     function getBgmGainAt(t, trackStart, trackEnd, baseGain, fadeOutSec) {
       if (baseGain <= 0 || t < trackStart || t >= trackEnd) return 0;
@@ -1987,6 +2032,7 @@
     async function exportAssetBackup() {
       const assets = (await getStoredAssets()).filter((asset) =>
         (asset.kind === "background" || asset.kind === "bgm") && asset.blob);
+      const { opVolumePct, opFadeOutSec, edVolumePct, edFadeOutSec } = getMixAudioParams();
       const backup = {
         format: "podcast-video-maker-assets",
         version: 1,
@@ -1995,6 +2041,10 @@
           selectedBgmId,
           selectedOpeningBgmId,
           openingBgmMode,
+          previewOpVolume: opVolumePct,
+          previewOpFadeOut: opFadeOutSec,
+          previewEdVolume: edVolumePct,
+          previewEdFadeOut: edFadeOutSec,
         },
         assets: await Promise.all(assets.map(async (asset) => ({
           id: asset.id,
@@ -2035,6 +2085,18 @@
           (settings.selectedOpeningBgmId !== undefined && typeof settings.selectedOpeningBgmId !== "string") ||
           (settings.openingBgmMode !== undefined && !OPENING_BGM_MODES.includes(settings.openingBgmMode))) {
         throw new Error("バックアップの選択設定が正しくありません。");
+      }
+      if (
+        (settings.previewOpVolume !== undefined &&
+          (!Number.isFinite(settings.previewOpVolume) || settings.previewOpVolume < 0)) ||
+        (settings.previewOpFadeOut !== undefined &&
+          (!Number.isFinite(settings.previewOpFadeOut) || settings.previewOpFadeOut < 0)) ||
+        (settings.previewEdVolume !== undefined &&
+          (!Number.isFinite(settings.previewEdVolume) || settings.previewEdVolume < 0)) ||
+        (settings.previewEdFadeOut !== undefined &&
+          (!Number.isFinite(settings.previewEdFadeOut) || settings.previewEdFadeOut < 0))
+      ) {
+        throw new Error("バックアップの音量・フェードアウト設定が正しくありません。");
       }
       const storedAssets = [];
       const idMap = new Map();
@@ -2144,8 +2206,17 @@
         openingBgmMode = settings.openingBgmMode;
         localStorage.setItem("openingBgmMode", openingBgmMode);
       }
+      applyMixAudioSettings({
+        opVolume: settings.previewOpVolume,
+        opFadeOut: settings.previewOpFadeOut,
+        edVolume: settings.previewEdVolume,
+        edFadeOut: settings.previewEdFadeOut,
+      });
+      saveMixAudioSettingsToStorage();
+
       renderBackgrounds();
       renderBgms();
+      restartMixIfPlaying(mixTimelinePos);
       refreshLiveMixPreviewStage();
       assetBackupStatus.textContent = `${storedAssets.length}件の素材をインポートしました。既存の素材は削除されていません。`;
     }
@@ -2484,25 +2555,27 @@
 
     previewOpVolume.addEventListener("input", () => {
       syncMixControlLabels();
+      saveMixAudioSettingsToStorage();
       restartMixIfPlaying(mixTimelinePos);
     });
 
     previewEdVolume.addEventListener("input", () => {
       syncMixControlLabels();
+      saveMixAudioSettingsToStorage();
       restartMixIfPlaying(mixTimelinePos);
     });
 
     previewOpFadeOut.addEventListener("change", () => {
-      if (!Number.isFinite(previewOpFadeOut.valueAsNumber) || previewOpFadeOut.valueAsNumber < 0) {
-        previewOpFadeOut.value = "0";
-      }
+      const valid = normalizeNonNegativeNumber(previewOpFadeOut.valueAsNumber, 0);
+      previewOpFadeOut.value = String(valid);
+      saveMixAudioSettingsToStorage();
       restartMixIfPlaying(mixTimelinePos);
     });
 
     previewEdFadeOut.addEventListener("change", () => {
-      if (!Number.isFinite(previewEdFadeOut.valueAsNumber) || previewEdFadeOut.valueAsNumber < 0) {
-        previewEdFadeOut.value = "0";
-      }
+      const valid = normalizeNonNegativeNumber(previewEdFadeOut.valueAsNumber, 0);
+      previewEdFadeOut.value = String(valid);
+      saveMixAudioSettingsToStorage();
       restartMixIfPlaying(mixTimelinePos);
     });
 
