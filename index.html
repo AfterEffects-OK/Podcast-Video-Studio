@@ -3036,6 +3036,36 @@
       }
     }
 
+    async function loadCorsSafeImage(src) {
+      if (!src) throw new Error("背景画像のURLが空です。");
+
+      if (src.startsWith("data:") || src.startsWith("blob:")) {
+        const image = new Image();
+        image.src = src;
+        await image.decode();
+        return { image, revokeUrl: null };
+      }
+
+      try {
+        const image = new Image();
+        image.crossOrigin = "anonymous";
+        image.src = src;
+        await image.decode();
+        return { image, revokeUrl: null };
+      } catch (_) {
+        const response = await fetch(src, { mode: "cors" });
+        if (!response.ok) {
+          throw new Error(`背景画像の取得に失敗しました (HTTP ${response.status})`);
+        }
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const image = new Image();
+        image.src = objectUrl;
+        await image.decode();
+        return { image, revokeUrl: objectUrl };
+      }
+    }
+
     async function getMediaDuration(ff, path, fileName) {
       let duration;
       const onLog = ({ message }) => {
@@ -3341,21 +3371,23 @@
           );
         }
 
-        const bgImage = new Image();
-        bgImage.src = selectedBg.src;
-        await bgImage.decode();
-        const bgCanvas = document.createElement("canvas");
-        bgCanvas.width = 1280;
-        bgCanvas.height = 720;
-        const bgContext = bgCanvas.getContext("2d");
-        if (!bgContext) throw new Error("背景画像の描画に失敗しました。");
-        const scale = Math.max(bgCanvas.width / bgImage.naturalWidth, bgCanvas.height / bgImage.naturalHeight);
-        const drawWidth = bgImage.naturalWidth * scale;
-        const drawHeight = bgImage.naturalHeight * scale;
-        bgContext.drawImage(bgImage, (bgCanvas.width - drawWidth) / 2, (bgCanvas.height - drawHeight) / 2, drawWidth, drawHeight);
-        const bgBlob = await new Promise((resolve) => bgCanvas.toBlob(resolve, "image/png"));
-        if (!bgBlob) throw new Error("背景画像をPNGに変換できませんでした。");
-        await ff.writeFile("bg.png", await fetchFile(bgBlob));
+        const { image: bgImage, revokeUrl: bgObjectUrl } = await loadCorsSafeImage(selectedBg.src);
+        try {
+          const bgCanvas = document.createElement("canvas");
+          bgCanvas.width = 1280;
+          bgCanvas.height = 720;
+          const bgContext = bgCanvas.getContext("2d");
+          if (!bgContext) throw new Error("背景画像の描画に失敗しました。");
+          const scale = Math.max(bgCanvas.width / bgImage.naturalWidth, bgCanvas.height / bgImage.naturalHeight);
+          const drawWidth = bgImage.naturalWidth * scale;
+          const drawHeight = bgImage.naturalHeight * scale;
+          bgContext.drawImage(bgImage, (bgCanvas.width - drawWidth) / 2, (bgCanvas.height - drawHeight) / 2, drawWidth, drawHeight);
+          const bgBlob = await new Promise((resolve) => bgCanvas.toBlob(resolve, "image/png"));
+          if (!bgBlob) throw new Error("背景画像をPNGに変換できませんでした。");
+          await ff.writeFile("bg.png", await fetchFile(bgBlob));
+        } finally {
+          if (bgObjectUrl) URL.revokeObjectURL(bgObjectUrl);
+        }
 
         const args = [
           "-loop", "1",
