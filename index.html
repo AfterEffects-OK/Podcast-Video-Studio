@@ -1282,28 +1282,32 @@
               <span id="liveMixTimeText" class="live-mix-time">00:00 / 00:00</span>
             </div>
           </div>
+          <div class="live-mix-controls">
+            <button id="liveMixPlayBtn" class="small-button" type="button">合成プレビュー再生</button>
+            <button id="liveMixStopBtn" class="icon-button" type="button" disabled>停止</button>
+            <input id="liveMixSeek" class="live-mix-seek" type="range" min="0" max="100" step="0.1" value="0" aria-label="合成プレビュー再生位置" />
             <div class="live-mix-mixers" aria-label="OP・ED BGMの音量とフェードアウト調整">
-                <label class="mix-control-item mix-control-item--volume">
-                  <span>OP音量</span>
-                  <input id="previewOpVolume" type="range" min="0" max="150" step="1" value="30" aria-label="オープニングBGMの音量（%）" />
-                  <span id="previewOpVolumeVal" class="mix-val-label">30%</span>
-                </label>
-                <label class="mix-control-item mix-control-item--fade">
-                  <span>OPフェード</span>
-                  <input id="previewOpFadeOut" type="number" min="0" max="60" step="0.5" value="0" aria-label="オープニングBGM終了前のフェードアウト秒数" />
-                  <span>秒</span>
-                </label>
-                <label class="mix-control-item mix-control-item--volume">
-                  <span>ED音量</span>
-                  <input id="previewEdVolume" type="range" min="0" max="150" step="1" value="100" aria-label="エンディングBGMの音量（%）" />
-                  <span id="previewEdVolumeVal" class="mix-val-label">100%</span>
-                </label>
-                <label class="mix-control-item mix-control-item--fade">
-                  <span>EDフェード</span>
-                  <input id="previewEdFadeOut" type="number" min="0" max="60" step="0.5" value="0" aria-label="エンディングBGM終了前のフェードアウト秒数" />
-                  <span>秒</span>
-                </label>
-              </div>
+              <label class="mix-control-item mix-control-item--volume">
+                <span>OP音量</span>
+                <input id="previewOpVolume" type="range" min="0" max="150" step="1" value="30" aria-label="オープニングBGMの音量（%）" />
+                <span id="previewOpVolumeVal" class="mix-val-label">30%</span>
+              </label>
+              <label class="mix-control-item mix-control-item--fade">
+                <span>OPフェード</span>
+                <input id="previewOpFadeOut" type="number" min="0" max="60" step="0.5" value="0" aria-label="オープニングBGM終了前のフェードアウト秒数" />
+                <span>秒</span>
+              </label>
+              <label class="mix-control-item mix-control-item--volume">
+                <span>ED音量</span>
+                <input id="previewEdVolume" type="range" min="0" max="150" step="1" value="100" aria-label="エンディングBGMの音量（%）" />
+                <span id="previewEdVolumeVal" class="mix-val-label">100%</span>
+              </label>
+              <label class="mix-control-item mix-control-item--fade">
+                <span>EDフェード</span>
+                <input id="previewEdFadeOut" type="number" min="0" max="60" step="0.5" value="0" aria-label="エンディングBGM終了前のフェードアウト秒数" />
+                <span>秒</span>
+              </label>
+            </div>
             <p id="liveMixStatusNote" class="live-mix-note">OP/EDの音量・フェードアウト設定は合成プレビューとMP4書き出しの両方に反映されます（amix normalize=0 + alimiter）。</p>
           </div>
         </div>
@@ -3260,7 +3264,7 @@
       }
       const delayMs = Math.round(Math.max(0, delaySeconds) * 1000);
       if (delayMs > 0) {
-        filters.push(`adelay=delays=${delayMs}|${delayMs}`);
+        filters.push(`adelay=${delayMs}|${delayMs}`);
       }
       return `[${inputIndex}:a]${filters.join(",")}[${label}]`;
     }
@@ -3443,7 +3447,7 @@
           const audioTracks = [];
           const voiceDelayMs = Math.round(voiceStartTime * 1000);
           audioFilters.push(
-            `[1:a]${audioFormat}${voiceDelayMs ? `,adelay=delays=${voiceDelayMs}|${voiceDelayMs}` : ""}[voice]`,
+            `[1:a]${audioFormat}${voiceDelayMs ? `,adelay=${voiceDelayMs}|${voiceDelayMs}` : ""}[voice]`,
           );
           audioTracks.push("[voice]");
           let nextInputIndex = 2;
