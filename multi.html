@@ -1238,6 +1238,44 @@
       color: var(--danger);
       font-size: 10px;
     }
+
+    .preview-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .preview-target {
+      max-width: min(44vw, 420px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding: 5px 9px;
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      color: var(--text);
+      background: var(--surface-raised);
+      font-size: 10px;
+      font-weight: 600;
+    }
+    .live-mix-hud-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .live-mix-job {
+      max-width: 340px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding: 4px 9px;
+      border-radius: 7px;
+      background: rgb(7 11 20 / 78%);
+      color: #cbd5e1;
+      font-size: 11px;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
@@ -1401,7 +1439,10 @@
           <p class="preview-kicker">OUTPUT PREVIEW</p>
           <h2>プレビュー</h2>
         </div>
-        <span id="previewState" class="preview-state">動画未生成</span>
+        <div class="preview-meta">
+          <span id="previewTargetLabel" class="preview-target" hidden>対象未選択</span>
+          <span id="previewState" class="preview-state">動画未生成</span>
+        </div>
       </div>
       <div class="preview-stage">
         <div id="previewEmpty" class="preview-empty">
@@ -1413,7 +1454,10 @@
           <div class="live-mix-canvas">
             <img id="liveMixBgImage" alt="合成プレビュー背景画像" />
             <div class="live-mix-hud">
-              <span id="liveMixTrackBadge" class="live-mix-badge">待機中</span>
+              <div class="live-mix-hud-left">
+                <span id="liveMixTrackBadge" class="live-mix-badge">待機中</span>
+                <span id="liveMixJobLabel" class="live-mix-job">未選択</span>
+              </div>
               <span id="liveMixTimeText" class="live-mix-time">00:00 / 00:00</span>
             </div>
           </div>
