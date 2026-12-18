@@ -363,21 +363,24 @@
       font-weight: 700;
     }
     .job-queue-list {
-      margin: 0;
-      padding: 0;
-      list-style: none;
-      display: grid;
-      gap: 4px;
-      max-height: 120px;
+      max-height: min(68vh, 720px);
       overflow-y: auto;
+      padding-right: 4px;
     }
+
     .job-item {
-      padding: 5px 8px;
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      background: var(--surface-raised);
-      font-size: 10px;
-      overflow-wrap: anywhere;
+      padding: 8px 10px;
+    }
+
+    .job-item-actions {
+      margin-top: 4px;
+      gap: 4px;
+    }
+
+    .job-editor {
+      gap: 5px;
+      margin-top: 6px;
+      padding-top: 6px;
     }
     .job-item.is-active {
       border-color: var(--accent);
