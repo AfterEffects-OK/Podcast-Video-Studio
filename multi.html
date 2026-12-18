@@ -337,6 +337,54 @@
       font-size: 11px;
       overflow-wrap: anywhere;
     }
+    .queue-toolbar {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .queue-toolbar .secondary-button {
+      flex: 1;
+    }
+    .queue-section {
+      margin-top: 8px;
+    }
+    .queue-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+    .queue-header h3 {
+      margin: 0;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .job-queue-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 4px;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .job-item {
+      padding: 5px 8px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--surface-raised);
+      font-size: 10px;
+      overflow-wrap: anywhere;
+    }
+    .job-item.is-active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-weight: 650;
+    }
     .asset-selection,
     .bgm-select-row {
       display: flex;
@@ -2108,8 +2156,6 @@
         completionNotificationStatus.textContent = "エンコード完了時にブラウザー通知を表示します。";
       } catch (err) {
         console.error("完了通知の許可を取得できませんでした。", err);
-        completionNotificationEnabled = false;
-        localStorage.removeItem(completionNotificationStorageKey);
         completionNotificationStatus.textContent = "通知の許可を取得できませんでした。ブラウザー設定をご確認ください。";
       }
     });
@@ -2868,14 +2914,19 @@
         return;
       }
       generateBtn.classList.remove("cancel-btn");
-      generateBtn.disabled = isConvertingAudio || !audioFile;
+      const canRun = !isConvertingAudio && (Boolean(audioFile) || hasPendingJobs());
+      generateBtn.disabled = !canRun;
       generateBtn.textContent = isConvertingAudio ? "WAV変換中..." : "動画を生成";
+      if (addCurrentToQueueBtn) {
+        addCurrentToQueueBtn.disabled = isGenerating || isConvertingAudio || !audioFile;
+      }
     }
 
     function cancelGeneration() {
       if (!isGenerating || isCancelling) return;
       cancelRequested = true;
       isCancelling = true;
+      stopQueueAfterCurrent = true;
       updateButtonState();
       statusText.textContent = "動画生成をキャンセルしています...";
       try {
@@ -3354,16 +3405,16 @@
     let activeJobId = null;
     let queueRunnerPromise = null;
     let stopQueueAfterCurrent = false;
-    
+
     const addCurrentToQueueBtn = document.getElementById("addCurrentToQueueBtn");
     const clearCompletedQueueBtn = document.getElementById("clearCompletedQueueBtn");
     const queueSummary = document.getElementById("queueSummary");
     const jobQueueList = document.getElementById("jobQueueList");
-    
+
     function hasPendingJobs() {
       return jobQueue.some((j) => j.status === "queued");
     }
-    
+
     function createJobSnapshot(file, customFilename = null) {
       const bg = backgroundPresets.find((b) => b.id === selectedBgId) || backgroundPresets[0];
       const ed = bgmPresets.find((b) => b.id === selectedBgmId);
@@ -3393,7 +3444,7 @@
         previewWarning: "",
       };
     }
-    
+
     function enqueueFiles(files, noticeText = null) {
       for (const f of files) {
         const job = createJobSnapshot(f);
@@ -3405,7 +3456,7 @@
       statusText.textContent =
         noticeText || `${files.length}件をキューに追加しました。各アイテムの「設定編集」から背景・BGMを変更できます。`;
     }
-    
+
     async function setAudioFiles(fileList) {
       const files = Array.from(fileList || []);
       if (!files.length) return;
@@ -3422,9 +3473,15 @@
           isConvertingAudio = true;
           updateButtonState();
           statusText.textContent = `${file.name} を WAV に変換中...`;
-          const wavFile = await convertM4aToWavFile(file);
-          isConvertingAudio = false;
-          prepared.push({ file: wavFile });
+          try {
+            const wavFile = await convertM4aToWavFile(file);
+            prepared.push({ file: wavFile });
+          } catch (err) {
+            console.error(`M4A変換に失敗しました: ${file.name}`, err);
+          } finally {
+            isConvertingAudio = false;
+            updateButtonState();
+          }
         } else {
           prepared.push({ file });
         }
@@ -3435,14 +3492,14 @@
       }
       enqueueFiles(prepared.map((p) => p.file));
     }
-    
+
     function renderJobQueue() {
       const doneCount = jobQueue.filter((j) => j.status === "done").length;
       const queuedCount = jobQueue.filter((j) => j.status === "queued").length;
       queueSummary.textContent = `${jobQueue.length}件（待機 ${queuedCount} / 完了 ${doneCount}）`;
       clearCompletedQueueBtn.disabled = !jobQueue.some((j) => j.status !== "queued" && j.status !== "running");
       jobQueueList.replaceChildren();
-    
+
       for (const job of jobQueue) {
         const li = document.createElement("li");
         li.className = `job-item${job.id === activeJobId ? " is-active" : ""}`;
@@ -3450,7 +3507,7 @@
         jobQueueList.appendChild(li);
       }
     }
-    
+
     addCurrentToQueueBtn.addEventListener("click", () => {
       if (!audioFile) return;
       const baseName = updateDownloadFilename()?.replace(/\.mp4$/i, "") || null;
@@ -3458,7 +3515,7 @@
       renderJobQueue();
       updateButtonState();
     });
-    
+
     clearCompletedQueueBtn.addEventListener("click", () => {
       for (let i = jobQueue.length - 1; i >= 0; i--) {
         const j = jobQueue[i];
@@ -3511,14 +3568,14 @@
         return;
       }
       if (isConvertingAudio) return;
-    
+
       if (!hasPendingJobs()) {
         if (!audioFile) return;
         const baseName = updateDownloadFilename()?.replace(/\.mp4$/i, "") || null;
         jobQueue.push(createJobSnapshot(audioFile, baseName));
         renderJobQueue();
       }
-    
+
       previewVideo.pause();
       clearPreviewFallback();
       showPreviewPlaceholder(
@@ -3837,234 +3894,6 @@
         renderJobQueue();
       }
     }
-
-        const { image: bgImage, revokeUrl: bgObjectUrl } = await loadCorsSafeImage(selectedBg.src);
-        try {
-          const bgCanvas = document.createElement("canvas");
-          bgCanvas.width = 1280;
-          bgCanvas.height = 720;
-          const bgContext = bgCanvas.getContext("2d");
-          if (!bgContext) throw new Error("背景画像の描画に失敗しました。");
-          const scale = Math.max(bgCanvas.width / bgImage.naturalWidth, bgCanvas.height / bgImage.naturalHeight);
-          const drawWidth = bgImage.naturalWidth * scale;
-          const drawHeight = bgImage.naturalHeight * scale;
-          bgContext.drawImage(bgImage, (bgCanvas.width - drawWidth) / 2, (bgCanvas.height - drawHeight) / 2, drawWidth, drawHeight);
-          const bgBlob = await new Promise((resolve) => bgCanvas.toBlob(resolve, "image/png"));
-          if (!bgBlob) throw new Error("背景画像をPNGに変換できませんでした。");
-          await ff.writeFile("bg.png", await fetchFile(bgBlob));
-        } finally {
-          if (bgObjectUrl) URL.revokeObjectURL(bgObjectUrl);
-        }
-
-        const args = [
-          "-loop", "1",
-          "-framerate", "30",
-          "-i", "bg.png",
-          "-i", voicePath,
-        ];
-        let endingBgmPath = "";
-        let endingBgmDuration = 0;
-        let endingBgmStartTime = 0;
-        if (selectedBgm) {
-          const bgmExtension = selectedBgm.label.match(/\.[^.]+$/)?.[0] || ".mp3";
-          endingBgmPath = `ending_bgm${bgmExtension}`;
-          await ff.writeFile(endingBgmPath, await fetchFile(getBgmSource(selectedBgm)));
-          endingBgmDuration = await getMediaDuration(ff, endingBgmPath, selectedBgm.label);
-          const overlapSeconds = Number(selectedBgm.overlapSeconds ?? DEFAULT_BGM_OVERLAP_SECONDS);
-          if (!Number.isFinite(overlapSeconds) || overlapSeconds < 0 || overlapSeconds >= voiceDuration) {
-            throw new Error(`重ねる秒数（${overlapSeconds}秒）は音声の長さ（${voiceDuration.toFixed(1)}秒）より短くしてください。`);
-          }
-          if (overlapSeconds >= endingBgmDuration) {
-            throw new Error(`重ねる秒数（${overlapSeconds}秒）はBGMの長さ（${endingBgmDuration.toFixed(1)}秒）より短くしてください。`);
-          }
-          endingBgmStartTime = voiceStartTime + voiceDuration - overlapSeconds;
-          outputDuration = Math.max(outputDuration, endingBgmStartTime + endingBgmDuration);
-        }
-        if (selectedOpeningBgm || selectedBgm) {
-          statusText.textContent = selectedOpeningBgm && selectedBgm
-            ? "オープニング・エンディングBGMと動画をエンコード中..."
-            : selectedOpeningBgm
-              ? "オープニングBGMと動画をエンコード中..."
-              : "エンディングBGMと動画をエンコード中...";
-          const { opGain, opFadeOutSec, edGain, edFadeOutSec } = getMixAudioParams();
-          const audioFormat = "aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo";
-          const audioFilters = [];
-          const audioTracks = [];
-          const voiceDelayMs = Math.round(voiceStartTime * 1000);
-          audioFilters.push(
-            `[1:a]${audioFormat}${voiceDelayMs ? `,adelay=${voiceDelayMs}|${voiceDelayMs}` : ""}[voice]`,
-          );
-          audioTracks.push("[voice]");
-          let nextInputIndex = 2;
-          if (selectedOpeningBgm) {
-            args.push("-stream_loop", "-1", "-i", openingBgmPath);
-            audioFilters.push(
-              buildBgmTrackFilter({
-                inputIndex: nextInputIndex,
-                label: "opening",
-                trackDuration: openingDuration,
-                delaySeconds: openingBgmStartTime,
-                gain: opGain,
-                fadeOutSec: opFadeOutSec,
-                audioFormat,
-                trimToDuration: true,
-              }),
-            );
-            audioTracks.push("[opening]");
-            nextInputIndex++;
-          }
-          if (selectedBgm) {
-            args.push("-i", endingBgmPath);
-            audioFilters.push(
-              buildBgmTrackFilter({
-                inputIndex: nextInputIndex,
-                label: "ending",
-                trackDuration: endingBgmDuration,
-                delaySeconds: endingBgmStartTime,
-                gain: edGain,
-                fadeOutSec: edFadeOutSec,
-                audioFormat,
-                trimToDuration: false,
-              }),
-            );
-            audioTracks.push("[ending]");
-          }
-          audioFilters.push(
-            `${audioTracks.join("")}amix=inputs=${audioTracks.length}:duration=longest:dropout_transition=0.5:normalize=0,alimiter=limit=0.95:attack=5:release=50[outa]`,
-          );
-          args.push(
-            "-filter_complex",
-            audioFilters.join(";"),
-            "-map", "0:v",
-            "-map", "[outa]",
-          );
-        } else {
-          statusText.textContent = "BGMなしで動画をエンコード中...";
-          args.push("-map", "0:v", "-map", "1:a");
-        }
-        args.push(
-          "-c:v", "libx264",
-          "-preset", "veryfast",
-          "-crf", "23",
-          "-tune", "stillimage",
-          "-pix_fmt", "yuv420p",
-          "-c:a", "aac",
-          "-b:a", "192k",
-          "-shortest",
-          "-t", outputDuration.toFixed(3),
-          "output.mp4",
-        );
-        startEncodingProgress();
-        await ff.exec(args);
-        throwIfGenerationCancelled();
-        let previewAudioWarning = "";
-        if (previewVideo.canPlayType('audio/mp4; codecs="mp4a.40.2"') === "") {
-          if (previewVideo.canPlayType('video/mp4; codecs="mp4a.6B"') === "") {
-            previewCompatibilityNotice.textContent = "このブラウザーは動画内のAAC音声に対応していません。ダウンロードした動画では音声を再生できます。";
-            previewCompatibilityNotice.hidden = false;
-            previewAudioWarning = "このブラウザーではプレビュー音声を再生できません。";
-          } else {
-            statusText.textContent = "ブラウザー再生用のプレビュー動画を準備中...";
-            isPreparingPreviewAudio = true;
-            try {
-              await ff.exec([
-                "-i", "output.mp4",
-                "-map", "0:v:0",
-                "-map", "0:a:0",
-                "-c:v", "copy",
-                "-c:a", "libmp3lame",
-                "-b:a", "192k",
-                "-movflags", "+faststart",
-                "preview.mp4",
-              ]);
-              throwIfGenerationCancelled();
-              const previewData = await ff.readFile("preview.mp4");
-              throwIfGenerationCancelled();
-              previewCompatibilityUrl = URL.createObjectURL(new Blob([previewData], { type: "video/mp4" }));
-              previewCompatibilityNotice.textContent = "ブラウザーがAAC音声に対応していないため、プレビューのみMP3音声に変換しています。ダウンロードされるMP4の音声は変わりません。";
-              previewCompatibilityNotice.hidden = false;
-            } catch (err) {
-              if (cancelRequested) throw err;
-              console.error("ブラウザー再生用のプレビュー動画を準備できませんでした。", err);
-              previewCompatibilityNotice.textContent = "プレビュー音声をブラウザーで再生できませんでした。ダウンロードした動画には音声が含まれています。";
-              previewCompatibilityNotice.hidden = false;
-              previewAudioWarning = "プレビュー用音声の準備に失敗しました。ダウンロードした動画には音声が含まれています。";
-            } finally {
-              isPreparingPreviewAudio = false;
-            }
-          }
-        }
-        statusText.textContent = "出力ファイルを読み込み中...";
-        const data = await ff.readFile("output.mp4");
-        throwIfGenerationCancelled();
-        const uint8 = data instanceof Uint8Array ? data : new TextEncoder().encode(data);
-        const blob = new Blob([uint8], { type: "video/mp4" });
-        pendingOutputUrl = URL.createObjectURL(blob);
-
-        liveMixPreview.hidden = true;
-        previewVideo.src = previewCompatibilityUrl || pendingOutputUrl;
-        previewVideo.hidden = false;
-        previewEmpty.hidden = true;
-        await new Promise((resolve) => {
-          if (previewVideo.readyState >= 1) {
-            resolve();
-            return;
-          }
-          const onLoadedMetadata = () => {
-            window.clearTimeout(timeoutId);
-            resolve();
-          };
-          const timeoutId = window.setTimeout(() => {
-            previewVideo.removeEventListener("loadedmetadata", onLoadedMetadata);
-            resolve();
-          }, 1500);
-          previewVideo.addEventListener("loadedmetadata", onLoadedMetadata, { once: true });
-        });
-        throwIfGenerationCancelled();
-
-        if (outputUrl) URL.revokeObjectURL(outputUrl);
-        outputUrl = pendingOutputUrl;
-        pendingOutputUrl = null;
-        downloadLink.href = outputUrl;
-        updateDownloadFilename();
-        downloadLink.hidden = false;
-        previewState.textContent = previewAudioWarning ? "確認が必要" : "完成";
-        statusText.textContent = previewAudioWarning
-          ? `動画の生成が完了しました。${previewAudioWarning}`
-          : "動画の生成が完了しました！";
-        progressBar.value = 100;
-        progressText.textContent = "100%";
-        stopEncodingTimer(true);
-        notifyEncodingComplete();
-        previewVideo.scrollIntoView({ behavior: "smooth", block: "center" });
-      } catch (err) {
-        if (cancelRequested) {
-          statusText.textContent = "動画生成をキャンセルしました。";
-          showPreviewPlaceholder("動画生成をキャンセルしました", "生成は中断されました。必要であれば、もう一度実行できます。", "キャンセル");
-          previewVideo.pause();
-          previewVideo.removeAttribute("src");
-          previewVideo.load();
-          clearPreviewFallback();
-        } else {
-          console.error(err);
-          const detail = err instanceof Error ? err.message : String(err);
-          statusText.textContent = `動画生成に失敗しました: ${detail}`;
-          showPreviewPlaceholder("動画を生成できませんでした", detail, "エラー");
-        }
-      } finally {
-        if (pendingOutputUrl) URL.revokeObjectURL(pendingOutputUrl);
-        stopEncodingTimer(false, cancelRequested);
-        if (cancelRequested) {
-          ffmpeg = null;
-          isLoaded = false;
-        }
-        isGenerating = false;
-        isCancelling = false;
-        cancelRequested = false;
-        updateButtonState();
-        refreshLiveMixPreviewStage();
-      }
-    });
 
     initializeAssets();
   </script>
