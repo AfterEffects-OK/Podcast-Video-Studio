@@ -363,13 +363,20 @@
       font-weight: 700;
     }
     .job-queue-list {
-      max-height: min(68vh, 720px);
-      overflow-y: auto;
-      padding-right: 4px;
+      list-style: none;
+      margin: 0;
+      padding-left: 0;
     }
 
     .job-item {
-      padding: 8px 10px;
+      list-style: none;
+    }
+
+    .job-item::before,
+    .job-item::marker,
+    .job-item-title::before {
+      content: none;
+      display: none;
     }
 
     .job-item-actions {
