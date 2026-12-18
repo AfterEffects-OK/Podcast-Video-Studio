@@ -1183,6 +1183,61 @@
         min-height: 600px;
       }
     }
+
+    .job-item-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .job-item-title {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .job-item-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 6px;
+    }
+    .job-action-btn {
+      min-height: 26px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 10px;
+      font-weight: 650;
+    }
+    .job-editor {
+      display: grid;
+      gap: 6px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+    }
+    .job-editor-row {
+      display: grid;
+      grid-template-columns: 72px minmax(0, 1fr);
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+    .job-editor-row input,
+    .job-editor-row select {
+      min-height: 28px;
+      padding: 3px 6px;
+      font-size: 10px;
+    }
+    .job-editor-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .job-editor-error {
+      margin: 0;
+      color: var(--danger);
+      font-size: 10px;
+    }
   </style>
 </head>
 <body>
@@ -3493,6 +3548,85 @@
       enqueueFiles(prepared.map((p) => p.file));
     }
 
+    let inspectedJobId = null;
+
+    function selectJobForPreview(job) {
+      inspectedJobId = job.id;
+      renderJobQueue();
+
+      if (job.status === "done" && (job.previewCompatUrl || job.downloadUrl)) {
+        stopLiveMixPreview(false);
+        liveMixPreview.hidden = true;
+        previewVideo.src = job.previewCompatUrl || job.downloadUrl;
+        previewVideo.hidden = false;
+        previewEmpty.hidden = true;
+
+        if (job.previewCompatibilityNotice) {
+          previewCompatibilityNotice.textContent = job.previewCompatibilityNotice;
+          previewCompatibilityNotice.hidden = false;
+        } else {
+          clearPreviewFallback();
+        }
+
+        if (job.downloadUrl) {
+          outputUrl = job.downloadUrl;
+          downloadLink.href = job.downloadUrl;
+          outputFilenameInput.value = job.outputFilename;
+          updateDownloadFilename();
+          downloadLink.hidden = false;
+        }
+        previewState.textContent = job.previewWarning ? "確認が必要" : "完成";
+        statusText.textContent = `プレビュー表示中: ${job.outputFilename}.mp4`;
+        return;
+      }
+
+      previewVideo.pause();
+      previewVideo.hidden = true;
+      clearPreviewFallback();
+      downloadLink.hidden = true;
+
+      audioFile = job.audioFile;
+      mixVoiceBuffer = null;
+      mixVoiceFileRef = null;
+      selectedAudioText.textContent = `選択中: ${job.audioFile.name}（キューから読込）`;
+      outputFilenameInput.value = job.outputFilename;
+      updateDownloadFilename();
+
+      selectedBgId = job.bgId;
+      selectedOpeningBgmId = job.openingBgmId || "";
+      openingBgmMode = OPENING_BGM_MODES.includes(job.openingBgmMode) ? job.openingBgmMode : "overlay";
+      selectedBgmId = job.endingBgmId || "";
+
+      renderBackgrounds();
+      renderBgms();
+      openingBgmDurationInput.value = String(job.openingDurationSeconds ?? 0);
+      openingBgmOffsetInput.value = String(job.openingOffsetSeconds ?? 2);
+      bgmOverlapInput.value = String(job.overlapSeconds ?? DEFAULT_BGM_OVERLAP_SECONDS);
+
+      if (job.mixParams) {
+        applyMixAudioSettings({
+          opVolume: job.mixParams.opVolumePct,
+          opFadeOut: job.mixParams.opFadeOutSec,
+          edVolume: job.mixParams.edVolumePct,
+          edFadeOut: job.mixParams.edFadeOutSec,
+        });
+      }
+
+      updateButtonState();
+      refreshLiveMixPreviewStage();
+      syncLiveMixBuffers(true)
+        .then((ok) => {
+          if (ok) {
+            mixTimelinePos = 0;
+            updateLiveMixHud(0);
+          }
+        })
+        .catch((err) => {
+          console.error(err);
+          liveMixStatusNote.textContent = `合成プレビューの準備に失敗しました: ${err instanceof Error ? err.message : String(err)}`;
+        });
+    }
+
     function renderJobQueue() {
       const doneCount = jobQueue.filter((j) => j.status === "done").length;
       const queuedCount = jobQueue.filter((j) => j.status === "queued").length;
@@ -3500,12 +3634,229 @@
       clearCompletedQueueBtn.disabled = !jobQueue.some((j) => j.status !== "queued" && j.status !== "running");
       jobQueueList.replaceChildren();
 
-      for (const job of jobQueue) {
+      const statusLabelMap = {
+        queued: "待機中",
+        running: "生成中",
+        done: "完了",
+        error: "エラー",
+        canceled: "キャンセル",
+      };
+
+      jobQueue.forEach((job, index) => {
         const li = document.createElement("li");
-        li.className = `job-item${job.id === activeJobId ? " is-active" : ""}`;
-        li.textContent = `${job.outputFilename}.mp4 [${job.status}]`;
+        li.className = `job-item${job.id === activeJobId || job.id === inspectedJobId ? " is-active" : ""}`;
+
+        const header = document.createElement("div");
+        header.className = "job-item-header";
+        const title = document.createElement("span");
+        title.className = "job-item-title";
+        title.textContent = `${index + 1}. ${job.outputFilename}.mp4 [${statusLabelMap[job.status] || job.status}]`;
+        header.appendChild(title);
+        li.appendChild(header);
+
+        if (job.error) {
+          const errP = document.createElement("p");
+          errP.className = "job-editor-error";
+          errP.textContent = job.error;
+          li.appendChild(errP);
+        }
+
+        const actions = document.createElement("div");
+        actions.className = "job-item-actions";
+
+        const previewBtn = document.createElement("button");
+        previewBtn.type = "button";
+        previewBtn.className = "job-action-btn";
+        previewBtn.textContent = job.status === "done" ? "動画プレビュー" : "合成プレビュー";
+        previewBtn.disabled = job.status === "running";
+        previewBtn.addEventListener("click", () => selectJobForPreview(job));
+        actions.appendChild(previewBtn);
+
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "job-action-btn";
+        editBtn.textContent = job.editorOpen ? "閉じる" : "設定編集";
+        editBtn.disabled = job.status === "running";
+        editBtn.addEventListener("click", () => {
+          job.editorOpen = !job.editorOpen;
+          renderJobQueue();
+        });
+        actions.appendChild(editBtn);
+
+        const upBtn = document.createElement("button");
+        upBtn.type = "button";
+        upBtn.className = "job-action-btn";
+        upBtn.textContent = "↑";
+        upBtn.disabled = index === 0 || job.status === "running";
+        upBtn.addEventListener("click", () => {
+          [jobQueue[index - 1], jobQueue[index]] = [jobQueue[index], jobQueue[index - 1]];
+          renderJobQueue();
+        });
+        actions.appendChild(upBtn);
+
+        const downBtn = document.createElement("button");
+        downBtn.type = "button";
+        downBtn.className = "job-action-btn";
+        downBtn.textContent = "↓";
+        downBtn.disabled = index === jobQueue.length - 1 || job.status === "running";
+        downBtn.addEventListener("click", () => {
+          [jobQueue[index], jobQueue[index + 1]] = [jobQueue[index + 1], jobQueue[index]];
+          renderJobQueue();
+        });
+        actions.appendChild(downBtn);
+
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "job-action-btn";
+        removeBtn.textContent = "削除";
+        removeBtn.disabled = job.status === "running";
+        removeBtn.addEventListener("click", () => {
+          if (job.downloadUrl) URL.revokeObjectURL(job.downloadUrl);
+          if (job.previewCompatUrl) URL.revokeObjectURL(job.previewCompatUrl);
+          jobQueue.splice(index, 1);
+          if (inspectedJobId === job.id) inspectedJobId = null;
+          renderJobQueue();
+          updateButtonState();
+        });
+        actions.appendChild(removeBtn);
+
+        li.appendChild(actions);
+
+        if (job.editorOpen && job.status !== "running") {
+          const editor = document.createElement("div");
+          editor.className = "job-editor";
+
+          const makeRow = (labelText, control) => {
+            const row = document.createElement("label");
+            row.className = "job-editor-row";
+            const span = document.createElement("span");
+            span.textContent = labelText;
+            row.append(span, control);
+            return row;
+          };
+
+          const nameInput = document.createElement("input");
+          nameInput.type = "text";
+          nameInput.value = job.outputFilename;
+          nameInput.addEventListener("change", () => {
+            const trimmed = nameInput.value.trim();
+            if (trimmed) job.outputFilename = trimmed;
+            renderJobQueue();
+          });
+          editor.appendChild(makeRow("保存名", nameInput));
+
+          const bgSelect = document.createElement("select");
+          for (const bg of backgroundPresets) {
+            const opt = document.createElement("option");
+            opt.value = bg.id;
+            opt.textContent = bg.label;
+            bgSelect.appendChild(opt);
+          }
+          bgSelect.value = job.bgId;
+          bgSelect.addEventListener("change", () => {
+            job.bgId = bgSelect.value;
+          });
+          editor.appendChild(makeRow("背景画像", bgSelect));
+
+          const bgmChoices = [{ id: "", label: "BGMなし" }, ...bgmPresets];
+          const opSelect = document.createElement("select");
+          for (const b of bgmChoices) {
+            const opt = document.createElement("option");
+            opt.value = b.id;
+            opt.textContent = b.label;
+            opSelect.appendChild(opt);
+          }
+          opSelect.value = job.openingBgmId || "";
+          opSelect.addEventListener("change", () => {
+            job.openingBgmId = opSelect.value;
+          });
+          editor.appendChild(makeRow("OP BGM", opSelect));
+
+          const edSelect = document.createElement("select");
+          for (const b of bgmChoices) {
+            const opt = document.createElement("option");
+            opt.value = b.id;
+            opt.textContent = b.label;
+            edSelect.appendChild(opt);
+          }
+          edSelect.value = job.endingBgmId || "";
+          edSelect.addEventListener("change", () => {
+            job.endingBgmId = edSelect.value;
+          });
+          editor.appendChild(makeRow("ED BGM", edSelect));
+
+          const grid = document.createElement("div");
+          grid.className = "job-editor-grid";
+
+          const overlapInput = document.createElement("input");
+          overlapInput.type = "number";
+          overlapInput.min = "0";
+          overlapInput.step = "0.5";
+          overlapInput.value = String(job.overlapSeconds ?? DEFAULT_BGM_OVERLAP_SECONDS);
+          overlapInput.addEventListener("change", () => {
+            job.overlapSeconds = normalizeNonNegativeNumber(overlapInput.valueAsNumber, DEFAULT_BGM_OVERLAP_SECONDS);
+          });
+          grid.appendChild(makeRow("ED重ね秒", overlapInput));
+
+          const opDurInput = document.createElement("input");
+          opDurInput.type = "number";
+          opDurInput.min = "0";
+          opDurInput.step = "0.5";
+          opDurInput.value = String(job.openingDurationSeconds ?? 0);
+          opDurInput.addEventListener("change", () => {
+            job.openingDurationSeconds = normalizeNonNegativeNumber(opDurInput.valueAsNumber, 0);
+          });
+          grid.appendChild(makeRow("OP再生秒", opDurInput));
+
+          job.mixParams = job.mixParams || getMixAudioParams();
+          const opVolInput = document.createElement("input");
+          opVolInput.type = "number";
+          opVolInput.min = "0";
+          opVolInput.max = "150";
+          opVolInput.step = "1";
+          opVolInput.value = String(job.mixParams.opVolumePct ?? 30);
+          opVolInput.addEventListener("change", () => {
+            const pct = normalizeNonNegativeNumber(opVolInput.valueAsNumber, 30);
+            job.mixParams.opVolumePct = pct;
+            job.mixParams.opGain = pct / 100;
+          });
+          grid.appendChild(makeRow("OP音量%", opVolInput));
+
+          const edVolInput = document.createElement("input");
+          edVolInput.type = "number";
+          edVolInput.min = "0";
+          edVolInput.max = "150";
+          edVolInput.step = "1";
+          edVolInput.value = String(job.mixParams.edVolumePct ?? 100);
+          edVolInput.addEventListener("change", () => {
+            const pct = normalizeNonNegativeNumber(edVolInput.valueAsNumber, 100);
+            job.mixParams.edVolumePct = pct;
+            job.mixParams.edGain = pct / 100;
+          });
+          grid.appendChild(makeRow("ED音量%", edVolInput));
+
+          editor.appendChild(grid);
+
+          if (job.status === "error" || job.status === "canceled") {
+            const retryBtn = document.createElement("button");
+            retryBtn.type = "button";
+            retryBtn.className = "job-action-btn";
+            retryBtn.textContent = "再実行キューに戻す";
+            retryBtn.addEventListener("click", () => {
+              job.status = "queued";
+              job.error = "";
+              job.progress = 0;
+              renderJobQueue();
+              updateButtonState();
+            });
+            editor.appendChild(retryBtn);
+          }
+
+          li.appendChild(editor);
+        }
+
         jobQueueList.appendChild(li);
-      }
+      });
     }
 
     addCurrentToQueueBtn.addEventListener("click", () => {
